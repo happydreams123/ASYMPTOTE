@@ -1,0 +1,44 @@
+* {
+    box-sizing: border-box;
+}
+
+body {
+    background-color: rgb(20, 20, 20);
+}
+
+#hero-section {
+    display: block;
+    height: 80vh;
+    width: 50vw;
+    left: 25vw;
+    margin-top: 15vh;
+    text-align: center;
+    position: relative;
+    font-family: Quantico;
+    font-size: 25px;
+    color: white;
+}
+
+#hero-title {
+    display: block;
+    height: 100%;
+}
+
+#title {
+    display: block;
+    text-align: center;
+    color: white;
+    font-family: Quantico;
+    font-size: 150px;
+    margin-top: 20vh;
+    margin-bottom: 0;
+}
+
+#subtitle {
+    display: block;
+    text-align: center;
+    color: rgb(200, 200, 200);
+    font-family: Quantico;
+    margin-top: -40px;
+    font-size: 12.5px;
+}
