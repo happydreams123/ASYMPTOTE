@@ -2,8 +2,13 @@
     box-sizing: border-box;
 }
 
+html {
+    overflow-x: clip;
+}
+
 body {
     background-color: rgb(20, 20, 20);
+    padding-bottom: 300vh;
 }
 
 @keyframes slide-in {
@@ -69,4 +74,19 @@ body {
     font-family: Quantico;
     font-size: 25px;
     color: white;
+}
+
+#info-section {
+    color: white;
+    font-family: Quantico;
+    display: block;
+    position: relative;
+    top: 200vh;
+    text-align: center;
+    font-size: 25px;
+    opacity: 0;
+    transform: translateY(-40px) scale(0.9);
+    animation: slide-in 1ms linear both;
+    animation-timeline: view();
+    animation-range: cover 20% cover 50%;
 }
