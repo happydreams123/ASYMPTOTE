@@ -6,22 +6,26 @@ body {
     background-color: rgb(20, 20, 20);
 }
 
-#hero-section {
-    display: block;
-    height: 80vh;
-    width: 50vw;
-    left: 25vw;
-    margin-top: 15vh;
-    text-align: center;
-    position: relative;
-    font-family: Quantico;
-    font-size: 25px;
-    color: white;
-}
+@keyframes slide-in {
+    0% {
+        opacity: 0;
+        transform: translateY(-40px) scale(0.9);
+    }
 
-#hero-title {
-    display: block;
-    height: 100%;
+    25% {
+        opacity: 0.3%;
+        transform: translateY(20px) scale(0.95);
+    }
+
+    70% {
+        opacity: 1;
+        transform: translateY(-10px) scale(1.08);
+    }
+
+    100% {
+        opacity: 1;
+        transform: translateY(0px) scale(1.08);
+    }
 }
 
 #title {
@@ -41,4 +45,28 @@ body {
     font-family: Quantico;
     margin-top: -40px;
     font-size: 12.5px;
+}
+
+#hero-title {
+    display: block;
+    height: 100%;
+}
+
+#hero-section {
+    opacity: 0;
+    transform: translateY(-40px) scale(0.9);
+    animation: slide-in 1ms linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 100%;
+    display: block;
+    top: 100vh;
+    height: 80vh;
+    width: 50vw;
+    left: 25vw;
+    margin-top: 15vh;
+    text-align: center;
+    position: relative;
+    font-family: Quantico;
+    font-size: 25px;
+    color: white;
 }
