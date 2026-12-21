@@ -8,7 +8,11 @@ html {
 
 body {
     background-color: rgb(20, 20, 20);
-    padding-bottom: 300vh;
+    padding-bottom: 535vh;
+}
+
+.big {
+    font-size: 95px;
 }
 
 @keyframes slide-in {
@@ -89,4 +93,66 @@ body {
     animation: slide-in 1ms linear both;
     animation-timeline: view();
     animation-range: cover 20% cover 50%;
+}
+
+#info-section-2 {
+    color: white;
+    font-family: Quantico;
+    display: flex;
+    flex-direction: column;
+    gap: 5rem;
+    position: relative;
+    top: 350vh;
+    text-align: center;
+    font-size: 25px;
+    view-timeline-name: --info-section-2;
+}
+
+#info-section-2 p {
+    opacity: 0;
+    top: 300vh;
+    margin: 0;
+    transform: translateY(-40px) scale(0.9);
+    animation: slide-in 1ms linear both;
+    animation-timeline: --info-section-2;
+    animation-range:
+        cover calc(20% + (sibling-index() - 1) * 40% / sibling-count())
+        cover calc(20% + sibling-index() * 40% / sibling-count());
+}
+
+/*made with the help of copilot AI*/
+
+#action {
+    color: white;
+    font-family: Quantico;
+    top: 500vh;
+    position: relative;
+    text-align: center;
+    font-size: 55px;
+    view-timeline-name: --action;
+}
+
+#action > * {
+    opacity: 0;
+    transform: translateY(-40px) scale(0.9);
+    animation: slide-in 1ms linear both;
+    animation-timeline: --action;
+    animation-range:
+        cover calc(20% + (sibling-index() - 1) * 40% / sibling-count())
+        cover calc(20% + sibling-index() * 40% / sibling-count());
+}
+
+#action-button {
+    background-color: rgb(160, 160, 160);
+    color: white;
+    font-family: Quantico;
+    font-size: 28px;
+    padding: 12px 24px;
+    border: none;
+    cursor: pointer;
+    transition: background-color 0.3s ease;
+}
+
+#action-button:hover {
+    background-color: darkred;
 }
