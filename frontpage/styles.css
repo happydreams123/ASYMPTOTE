@@ -37,6 +37,28 @@ body {
     }
 }
 
+@keyframes title-fade-in {
+    from {
+        opacity: 0;
+    }
+
+    to {
+        opacity: 1;
+    }
+}
+
+@keyframes title-pulse {
+    0%, 100% {
+        transform: scale(1);
+        text-shadow: 0 0 0 transparent;
+    }
+
+    50% {
+        transform: scale(1.015);
+        text-shadow: 0 0 0.8rem rgb(255 255 255 / 25%);
+    }
+}
+
 #title {
     display: block;
     text-align: center;
@@ -45,6 +67,9 @@ body {
     font-size: 150px;
     margin-top: 20vh;
     margin-bottom: 0;
+    animation:
+        title-fade-in 1.4s ease-out both,
+        title-pulse 3s ease-in-out 1.4s infinite;
 }
 
 #subtitle {
@@ -155,4 +180,13 @@ body {
 
 #action-button:hover {
     background-color: darkred;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #title {
+        animation: none;
+        opacity: 1;
+        transform: none;
+        text-shadow: none;
+    }
 }

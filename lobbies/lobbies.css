@@ -1,0 +1,283 @@
+* {
+    box-sizing: border-box;
+}
+
+html {
+    overflow-x: clip;
+}
+
+body {
+    background-color: rgb(20, 20, 20);
+}
+
+#return-btn {
+    background-color: rgb(20, 20, 20);
+    color: white;
+    border: none;
+    padding: clamp(0.5rem, 1.3vh, 0.75rem) clamp(0.75rem, 1.5625vw, 1.25rem);
+    cursor: pointer;
+    font-size: clamp(1rem, 1.25vw, 1.5rem);
+    font-family: Quantico;
+    border-radius: clamp(0.25rem, 0.39vw, 0.5rem);
+    transition: background-color 0.4s, color 0.4s;
+}
+
+#return-btn:hover {
+    background-color: rgb(255, 255, 255);
+    color: rgb(20, 20, 20);
+}
+
+#lobbies-title {
+    color: white;
+    font-size: clamp(2rem, 7.8125vw, 6.25rem);
+    margin-top: clamp(1rem, 2.6vh, 1.5rem);
+    margin-left: clamp(1rem, 1.5625vw, 1.5rem);
+    font-family: Quantico;
+    margin-bottom: 0;
+}
+
+#lobbies-list {
+    display: flex;
+    flex-direction: column;
+    gap: clamp(1rem, 2.6vh, 1.5rem);
+    margin-left: clamp(1rem, 1.5625vw, 1.5rem);
+}
+
+.lobby-info {
+    background-color: rgb(30, 30, 30);
+    padding: clamp(1rem, 2.6vh, 1.5rem);
+    border-radius: clamp(0.25rem, 0.39vw, 0.5rem);
+    color: white;
+    font-family: Quantico;
+    border: 1px solid rgb(255, 255, 255);
+    width: 80%;
+    left: 10%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: clamp(1rem, 2.6vh, 1.5rem);
+    row-gap: 0;
+    transition: row-gap 1s ease;
+}
+
+.lobby-info.is-expanded {
+    row-gap: clamp(0.5rem, 1.3vh, 0.75rem);
+}
+
+.lobby-info p {
+    margin: 0;
+}
+
+.lobby-container1 {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: clamp(1rem, 2.6vh, 1.5rem);
+}
+
+.lobby-actions {
+    display: flex;
+    align-items: center;
+    gap: clamp(0.5rem, 1.3vh, 0.75rem);
+}
+
+.password-required {
+    display: flex;
+    align-items: center;
+    gap: clamp(0.25rem, 0.65vw, 0.5rem);
+    white-space: nowrap;
+}
+
+.material-symbols-outlined {
+    font-family: "Material Symbols Outlined";
+    font-weight: normal;
+    font-style: normal;
+    line-height: 1;
+    font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+}
+
+.join-btn {
+    position: relative;
+    isolation: isolate;
+    overflow: visible;
+    background-color: rgb(20, 20, 20);
+    color: white;
+    border: none;
+    padding: clamp(0.5rem, 1.3vh, 0.75rem) clamp(0.75rem, 1.5625vw, 1.25rem);
+    cursor: pointer;
+    font-size: clamp(1rem, 1.25vw, 1.5rem);
+    font-family: Quantico;
+    border-radius: clamp(0.25rem, 0.39vw, 0.5rem);
+    margin: clamp(0.5rem, 1.3vh, 0.75rem);
+    flex-shrink: 0;
+    transition: background-color 0.4s, color 0.4s, border-color 0.4s;
+    border: 1px solid rgb(255, 255, 255);
+}
+
+.join-btn:hover {
+    background-color: rgb(255, 0, 0);
+    color: rgb(0, 0, 0);
+    border-color: rgb(120, 120, 120);
+}
+
+.join-btn:is(:hover, :focus-visible) {
+    animation: button-shake 0.18s linear infinite;
+}
+
+.button-particles {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.button-particles span {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: clamp(0.2rem, 0.35vw, 0.35rem);
+    aspect-ratio: 1;
+    background-color: rgb(255, 0, 0);
+    opacity: 0;
+}
+
+.button-particles span:nth-child(1) {
+    top: 20%;
+    left: 10%;
+    --x: -3rem;
+    --y: -2rem;
+    --delay: 0s;
+}
+
+.button-particles span:nth-child(2) {
+    top: 20%;
+    left: 90%;
+    --x: 3rem;
+    --y: -2rem;
+    --delay: 0.12s;
+}
+
+.button-particles span:nth-child(3) {
+    top: 80%;
+    left: 10%;
+    --x: -3rem;
+    --y: 2rem;
+    --delay: 0.24s;
+}
+
+.button-particles span:nth-child(4) {
+    top: 80%;
+    left: 90%;
+    --x: 3rem;
+    --y: 2rem;
+    --delay: 0.36s;
+}
+
+.join-btn:is(:hover, :focus-visible) .button-particles span {
+    animation: square-burst 0.7s ease-out var(--delay) infinite;
+}
+
+@keyframes button-shake {
+    0%, 100% {
+        transform: translate(0, 0) rotate(0);
+    }
+
+    25% {
+        transform: translate(-0.1em, 0.06em) rotate(-1deg);
+    }
+
+    50% {
+        transform: translate(0.1em, -0.06em) rotate(1deg);
+    }
+
+    75% {
+        transform: translate(-0.06em, -0.08em) rotate(-0.6deg);
+    }
+}
+
+@keyframes square-burst {
+    0% {
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(0.4);
+    }
+
+    12% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+        transform:
+            translate(calc(-50% + var(--x)), calc(-50% + var(--y)))
+            scale(0.8)
+            rotate(90deg);
+    }
+}
+
+.lobby-password-row {
+    grid-column: 1 / -1;
+    max-height: 0;
+    padding-block: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: max-height 1s ease, padding-block 1s ease, opacity 1s ease;
+}
+
+.lobby-password-row.is-open {
+    max-height: 12rem;
+    padding-block: clamp(0.5rem, 1.3vh, 0.75rem);
+    opacity: 1;
+}
+
+.lobby-password-row.particles-visible,
+.lobby-password-row.particles-visible .lobby-password-content {
+    overflow: visible;
+}
+
+.lobby-password-content {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: clamp(0.5rem, 1.3vh, 0.75rem);
+    min-height: 0;
+    overflow: hidden;
+}
+
+.password-row-actions {
+    display: flex;
+    align-items: center;
+    justify-self: end;
+    gap: clamp(0.5rem, 1.3vh, 0.75rem);
+}
+
+.join-hint {
+    white-space: nowrap;
+}
+
+@media (max-width: 40rem) {
+    .lobby-password-content {
+        grid-template-columns: auto minmax(0, 1fr);
+    }
+
+    .password-row-actions {
+        grid-column: 1 / -1;
+    }
+}
+
+.lobby-password-row input {
+    min-width: 0;
+    padding: clamp(0.5rem, 1.3vh, 0.75rem);
+    border: 1px solid rgb(255, 255, 255);
+    border-radius: clamp(0.25rem, 0.39vw, 0.5rem);
+    background-color: rgb(20, 20, 20);
+    color: white;
+    font-family: Quantico;
+    font-size: clamp(1rem, 1.25vw, 1.5rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .join-btn:is(:hover, :focus-visible),
+    .join-btn:is(:hover, :focus-visible) .button-particles span {
+        animation: none;
+    }
+}

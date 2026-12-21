@@ -3,10 +3,56 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Quantico:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet">
+        <link rel="icon" type="images/" href="favicon.ico"> <!--Will replace with actual favicon-->
     <title>ASYMPTOTE - Lobbies</title>
     <link rel="stylesheet" href="lobbies.css">
 </head>
 <body>
+    <button id="return-btn" onclick="window.location.href='../frontpage/frontpage.html'">&larr; Regain your Sanity</button>
     <!-- Lobbies content goes here -->
+    <p id="lobbies-title">Lobbies</p>
+    <p id="lobbies-counter">Currently 0 lobbies</p> <!--Want to add a dynamic counter for lobbies, since still indev, will only be 1 dev lobby for playtesting purposes-->
+    <section id="lobbies-list">
+        <div class="lobby-container1">
+            <div class="lobby-info">
+                <div class="lobby-details">
+                    <p>Developer Lobby</p>
+                    <p>Room size: 0/3</p> <!--Room size tells you the max number of players allowed in the lobby, with the current number of players before the slash. Want to add when max players, say full.-->
+                </div>
+                <div class="lobby-actions">
+                    <p class="password-required">
+                        <span>Password Required</span>
+                        <span class="material-symbols-outlined" aria-hidden="true">lock</span>
+                    </p>
+                    <button class="join-btn" type="button" aria-expanded="false" aria-controls="lobby-password-row">
+                        Join
+                        <span class="button-particles" aria-hidden="true">
+                            <span></span><span></span><span></span><span></span>
+                        </span>
+                    </button>
+                </div>
+                <div class="lobby-password-row" id="lobby-password-row" aria-hidden="true" inert>
+                    <div class="lobby-password-content">
+                        <label for="lobby-password">Lobby password</label>
+                        <input id="lobby-password" type="password" autocomplete="current-password">
+                        <div class="password-row-actions">
+                            <span class="join-hint">Press Join again to continue</span>
+                            <button class="join-btn" id="confirm-join-button" type="button">
+                                Join
+                                <span class="button-particles" aria-hidden="true">
+                                    <span></span><span></span><span></span><span></span>
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+    <script src="lobbies.js"></script>
 </body>
 </html>
