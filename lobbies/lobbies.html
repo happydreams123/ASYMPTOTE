@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -8,101 +7,101 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Quantico:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined" rel="stylesheet">
 
     <title>ASYMPTOTE - Lobbies</title>
     <link rel="stylesheet" href="lobbies.css">
-
-    <style>
-        #connection-status {
-            margin-left: clamp(1rem, 1.5625vw, 1.5rem);
-            font-family: Quantico;
-            color: rgb(255, 200, 0);
-            font-size: 1rem;
-        }
-
-        #connection-status.connected {
-            color: rgb(0, 220, 100);
-        }
-
-        #connection-status.disconnected {
-            color: rgb(255, 70, 70);
-        }
-    </style>
+    <link rel="stylesheet" href="../shared/nickname.css">
 </head>
 
 <body>
+    <div class="nickname-widget">
+        <button class="nickname-trigger" id="nickname-trigger" type="button"
+            aria-expanded="false" aria-controls="nickname-panel">
+            <span class="nickname-trigger-icon" aria-hidden="true">●</span>
+            <span id="nickname-trigger-label">Choose a nickname</span>
+        </button>
+
+        <section class="nickname-panel" id="nickname-panel" hidden aria-label="Nickname settings">
+            <form id="nickname-form">
+                <label for="nickname-input">Your nickname</label>
+                <input id="nickname-input" name="nickname" type="text"
+                    minlength="3" maxlength="16" autocomplete="nickname"
+                    placeholder="3–16 characters" spellcheck="false" required>
+                <p class="nickname-help">Saved on this device. You can change it anytime.</p>
+                <p class="nickname-error" id="nickname-error" role="alert" hidden></p>
+                <div class="nickname-actions">
+                    <button class="nickname-save" type="submit">Save nickname</button>
+                    <button class="nickname-forget" id="nickname-forget" type="button">Forget saved nickname</button>
+                </div>
+            </form>
+        </section>
+    </div>
+
     <button id="return-btn" onclick="window.location.href='../frontpage/frontpage.html'">
         &larr; Regain your Sanity
     </button>
 
-    <p id="lobbies-title">Lobbies</p>
+    <header class="lobbies-header">
+        <p id="lobbies-title">Lobbies</p>
+        <p id="connection-status" class="connecting" role="status" aria-live="polite">
+            Connecting to ASYMPTOTE server...
+        </p>
+        <p id="lobbies-counter">Currently 0 public lobbies</p>
+    </header>
 
-    <p id="lobbies-counter">Currently 0 lobbies</p>
+    <main>
+        <section class="lobby-tools" aria-label="Create or join a lobby">
+            <form id="create-lobby-form" class="tool-panel">
+                <h2>Create a lobby</h2>
+                <label for="lobby-name">Lobby name</label>
+                <input id="lobby-name" name="lobbyName" type="text"
+                    minlength="3" maxlength="24" placeholder="My lobby" required>
+                <label class="privacy-toggle" for="lobby-private">
+                    <input id="lobby-private" type="checkbox">
+                    <span>Private lobby (join by code only)</span>
+                </label>
+                <button class="primary-btn" type="submit">Create lobby</button>
+            </form>
 
-    <p id="connection-status" role="status" aria-live="polite">
-        Connecting to ASYMPTOTE server...
-    </p>
+            <form id="join-lobby-form" class="tool-panel">
+                <h2>Join with a code</h2>
+                <label for="lobby-code-input">Six-character lobby code</label>
+                <input id="lobby-code-input" name="lobbyCode" type="text"
+                    maxlength="6" minlength="6" placeholder="ABC123"
+                    autocomplete="off" spellcheck="false" required>
+                <button class="primary-btn" type="submit">Join lobby</button>
+            </form>
+        </section>
 
-    <section id="lobbies-list">
-        <div class="lobby-container1">
-            <div class="lobby-info">
+        <p id="lobby-message" role="status" aria-live="polite"></p>
 
-                <div class="lobby-details">
-                    <p>Developer Lobby</p>
-                    <p>Room size: 0/3</p>
+        <section id="current-lobby" class="current-lobby" hidden aria-live="polite">
+            <div class="current-lobby-heading">
+                <div>
+                    <p class="eyebrow">YOU ARE IN</p>
+                    <h2 id="current-lobby-name">Lobby</h2>
+                    <p class="lobby-code-line">Code: <strong id="current-lobby-code"></strong></p>
                 </div>
-
-                <div class="lobby-actions">
-                    <p class="password-required">
-                        <span>Password Required</span>
-                        <span class="material-symbols-outlined" aria-hidden="true">lock</span>
-                    </p>
-
-                    <button class="join-btn" type="button"
-                        aria-expanded="false"
-                        aria-controls="lobby-password-row">
-                        Join
-                        <span class="button-particles" aria-hidden="true">
-                            <span></span><span></span><span></span><span></span>
-                        </span>
-                    </button>
-                </div>
-
-                <div class="lobby-password-row"
-                    id="lobby-password-row"
-                    aria-hidden="true"
-                    inert>
-
-                    <div class="lobby-password-content">
-                        <label for="lobby-password">Lobby password</label>
-
-                        <input id="lobby-password"
-                            type="password"
-                            autocomplete="current-password">
-
-                        <div class="password-row-actions">
-                            <span class="join-hint">Press Join again to continue</span>
-
-                            <button class="join-btn"
-                                id="confirm-join-button"
-                                type="button">
-                                Join
-                                <span class="button-particles" aria-hidden="true">
-                                    <span></span><span></span><span></span><span></span>
-                                </span>
-                            </button>
-                        </div>
-                    </div>
-                </div>
-
+                <button id="leave-lobby-button" class="secondary-btn" type="button">Leave lobby</button>
             </div>
-        </div>
-    </section>
+            <p id="current-lobby-privacy"></p>
+            <h3>Players <span id="current-player-count"></span></h3>
+            <ul id="current-player-list" class="player-list"></ul>
+        </section>
 
-    <!-- Socket.IO client supplied by our backend -->
+        <section class="public-lobbies-section">
+            <div class="section-heading">
+                <h2>Public lobbies</h2>
+                <span>Up to 3 players each</span>
+            </div>
+            <div id="lobbies-list" class="lobbies-list">
+                <p class="empty-state">Loading public lobbies...</p>
+            </div>
+        </section>
+    </main>
+
     <script src="https://supreme-chainsaw-q7w9977545992967v-3000.app.github.dev/socket.io/socket.io.js"></script>
-
     <script src="lobbies.js"></script>
+    <script src="../shared/nickname.js" defer></script>
 </body>
 </html>

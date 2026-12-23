@@ -7,9 +7,45 @@
         <link href="https://fonts.googleapis.com/css2?family=Quantico:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
         <link rel="icon" type="images/" href="favicon.ico"> <!--Will replace with actual favicon-->
         <link rel="stylesheet" href="styles.css"/>
+        <link rel="stylesheet" href="../shared/nickname.css"/>
     </head>
 
     <body>
+        
+    <div class="nickname-widget">
+        <button
+            class="nickname-trigger"
+            id="nickname-trigger"
+            type="button"
+            aria-expanded="false"
+            aria-controls="nickname-panel">
+            <span class="nickname-trigger-icon" aria-hidden="true">●</span>
+            <span id="nickname-trigger-label">Choose a nickname</span>
+        </button>
+
+        <section class="nickname-panel" id="nickname-panel" hidden aria-label="Nickname settings">
+            <form id="nickname-form">
+                <label for="nickname-input">Your nickname</label>
+                <input
+                    id="nickname-input"
+                    name="nickname"
+                    type="text"
+                    minlength="3"
+                    maxlength="16"
+                    autocomplete="nickname"
+                    placeholder="3–16 characters"
+                    spellcheck="false"
+                    required>
+                <p class="nickname-help">Saved on this device. You can change it anytime.</p>
+                <p class="nickname-error" id="nickname-error" role="alert" hidden></p>
+                <div class="nickname-actions">
+                    <button class="nickname-save" type="submit">Save nickname</button>
+                    <button class="nickname-forget" id="nickname-forget" type="button">Forget saved nickname</button>
+                </div>
+            </form>
+        </section>
+    </div>
+
         <section id="hero-title">
             <h1 id="title">ASYMPTOTE</h1>
             <p id="subtitle">Just like an asymptote, one may get infinitely close to the truth without ever reaching it.</p>
@@ -39,5 +75,6 @@
             <p>Think you have what it takes?</p>
             <button id="action-button" onclick="window.location.href='../lobbies/lobbies.html'"><em>Start Searching...</em></button>
         </section>
+        <script src="../shared/nickname.js" defer></script>
     </body>
 </html>

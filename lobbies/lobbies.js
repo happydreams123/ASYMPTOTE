@@ -1,32 +1,276 @@
-
 // ==========================================
-// ASYMPTOTE - SERVER CONNECTION
+// ASYMPTOTE - GUEST IDENTITY + MULTIPLAYER LOBBIES
 // ==========================================
 
 const SERVER_URL = "https://supreme-chainsaw-q7w9977545992967v-3000.app.github.dev";
 
 const connectionStatus = document.querySelector("#connection-status");
+const lobbyMessage = document.querySelector("#lobby-message");
+const createForm = document.querySelector("#create-lobby-form");
+const joinForm = document.querySelector("#join-lobby-form");
+const lobbyNameInput = document.querySelector("#lobby-name");
+const privateCheckbox = document.querySelector("#lobby-private");
+const lobbyCodeInput = document.querySelector("#lobby-code-input");
+const lobbiesList = document.querySelector("#lobbies-list");
+const lobbiesCounter = document.querySelector("#lobbies-counter");
+const currentLobbyPanel = document.querySelector("#current-lobby");
+const currentLobbyName = document.querySelector("#current-lobby-name");
+const currentLobbyCode = document.querySelector("#current-lobby-code");
+const currentLobbyPrivacy = document.querySelector("#current-lobby-privacy");
+const currentPlayerCount = document.querySelector("#current-player-count");
+const currentPlayerList = document.querySelector("#current-player-list");
+const leaveLobbyButton = document.querySelector("#leave-lobby-button");
 
-function updateConnectionStatus(message, state) {
+let socket = null;
+let identityReady = false;
+let currentLobby = null;
+let publicLobbies = [];
+
+const ACCEPTED_IDENTITY_KEY = "asymptote.acceptedIdentity";
+
+function readAcceptedIdentity() {
+    try {
+        return JSON.parse(localStorage.getItem(ACCEPTED_IDENTITY_KEY) || "null");
+    } catch {
+        return null;
+    }
+}
+
+function markIdentityAccepted(identity) {
+    try {
+        localStorage.setItem(ACCEPTED_IDENTITY_KEY, JSON.stringify({
+            guestId: identity.guestId,
+            nickname: identity.nickname
+        }));
+    } catch (error) {
+        console.warn("Could not save accepted identity status:", error);
+    }
+
+    window.dispatchEvent(new CustomEvent("asymptote:identity-accepted"));
+}
+
+function handleIdentityRejected(identity, message) {
+    identityReady = false;
+    setLobbyControlsEnabled(false);
+
+    // If this was a rejected rename, restore the previous server-accepted name.
+    // If this was a first-time registration, clear the rejected nickname.
+    const previouslyAccepted = readAcceptedIdentity();
+    try {
+        if (previouslyAccepted?.guestId === identity.guestId) {
+            localStorage.setItem("asymptote.nickname", previouslyAccepted.nickname);
+        } else {
+            localStorage.removeItem("asymptote.nickname");
+            localStorage.removeItem(ACCEPTED_IDENTITY_KEY);
+        }
+    } catch (error) {
+        console.warn("Could not update saved nickname after rejection:", error);
+    }
+
+    window.dispatchEvent(new CustomEvent("asymptote:identity-rejected"));
+    showLobbyMessage(message || "Guest registration failed.", true);
+    console.error("Guest identity registration failed:", message);
+}
+
+function setConnectionStatus(message, state) {
     connectionStatus.textContent = message;
     connectionStatus.className = state;
 }
 
+function showLobbyMessage(message, isError = false) {
+    lobbyMessage.textContent = message;
+    lobbyMessage.className = isError ? "error-message" : "success-message";
+}
+
+function getSavedIdentity() {
+    try {
+        return {
+            guestId: localStorage.getItem("asymptote.guestId") || "",
+            nickname: localStorage.getItem("asymptote.nickname") || ""
+        };
+    } catch (error) {
+        console.warn("Could not read saved guest identity:", error);
+        return { guestId: "", nickname: "" };
+    }
+}
+
+function setLobbyControlsEnabled(enabled) {
+    createForm.querySelector("button[type='submit']").disabled = !enabled;
+    joinForm.querySelector("button[type='submit']").disabled = !enabled;
+}
+
+function registerSavedIdentity() {
+    const identity = getSavedIdentity();
+    identityReady = false;
+
+    if (!identity.guestId || !identity.nickname) {
+        setLobbyControlsEnabled(false);
+        showLobbyMessage("Choose and save a nickname in the top-right before creating or joining a lobby.", true);
+        return;
+    }
+
+    socket.emit("identity:register", identity, (response) => {
+        if (response?.ok) {
+            identityReady = true;
+            markIdentityAccepted({ guestId: response.guestId, nickname: response.nickname });
+            setLobbyControlsEnabled(true);
+            showLobbyMessage(`Welcome, ${response.nickname}. You're ready to use lobbies.`);
+            socket.emit("lobbies:request");
+            console.log("Guest identity registered:", response.nickname, response.guestId);
+        } else {
+            handleIdentityRejected(identity, response?.error || "Guest registration failed.");
+        }
+    });
+}
+
+function renderPublicLobbies() {
+    lobbiesCounter.textContent = `Currently ${publicLobbies.length} public ${publicLobbies.length === 1 ? "lobby" : "lobbies"}`;
+    lobbiesList.replaceChildren();
+
+    if (publicLobbies.length === 0) {
+        const empty = document.createElement("p");
+        empty.className = "empty-state";
+        empty.textContent = "No public lobbies yet. Create one and invite people with its code!";
+        lobbiesList.append(empty);
+        return;
+    }
+
+    for (const lobby of publicLobbies) {
+        const card = document.createElement("article");
+        card.className = "lobby-card";
+
+        const details = document.createElement("div");
+        details.className = "lobby-card-details";
+
+        const name = document.createElement("h3");
+        name.textContent = lobby.name;
+
+        const meta = document.createElement("p");
+        meta.textContent = `${lobby.playerCount}/${lobby.maxPlayers} players · Hosted by ${lobby.hostNickname}`;
+
+        const code = document.createElement("p");
+        code.className = "lobby-card-code";
+        code.textContent = `Code: ${lobby.code}`;
+
+        details.append(name, meta, code);
+
+        const joinButton = document.createElement("button");
+        joinButton.className = "primary-btn card-join-btn";
+        joinButton.type = "button";
+        joinButton.textContent = lobby.playerCount >= lobby.maxPlayers ? "Full" : "Join";
+        joinButton.disabled = !identityReady || lobby.playerCount >= lobby.maxPlayers || Boolean(currentLobby);
+        joinButton.addEventListener("click", () => joinLobby(lobby.code));
+
+        card.append(details, joinButton);
+        lobbiesList.append(card);
+    }
+}
+
+function renderCurrentLobby(lobby) {
+    currentLobby = lobby;
+
+    if (!lobby) {
+        currentLobbyPanel.hidden = true;
+        renderPublicLobbies();
+        return;
+    }
+
+    currentLobbyPanel.hidden = false;
+    currentLobbyName.textContent = lobby.name;
+    currentLobbyCode.textContent = lobby.code;
+    currentLobbyPrivacy.textContent = lobby.isPrivate
+        ? "Private lobby · Share the code with people you want to invite."
+        : "Public lobby · Anyone can find this in the public list.";
+
+    currentPlayerCount.textContent = `(${lobby.players.length}/${lobby.maxPlayers})`;
+    currentPlayerList.replaceChildren();
+
+    for (const player of lobby.players) {
+        const item = document.createElement("li");
+        item.className = "player-list-item";
+
+        const playerName = document.createElement("span");
+        playerName.textContent = player.nickname;
+
+        const role = document.createElement("span");
+        role.className = player.isHost ? "host-label" : "player-label";
+        role.textContent = player.isHost ? "HOST" : "PLAYER";
+
+        item.append(playerName, role);
+        currentPlayerList.append(item);
+    }
+
+    renderPublicLobbies();
+}
+
+function createLobby(name, isPrivate) {
+    if (!socket?.connected || !identityReady) {
+        showLobbyMessage("Connect to the server and choose a nickname first.", true);
+        return;
+    }
+
+    socket.emit("lobby:create", { name, isPrivate }, (response) => {
+        if (!response?.ok) {
+            showLobbyMessage(response?.error || "Could not create lobby.", true);
+            return;
+        }
+        showLobbyMessage("Lobby created successfully.");
+        renderCurrentLobby(response.lobby);
+    });
+}
+
+function joinLobby(code) {
+    if (!socket?.connected || !identityReady) {
+        showLobbyMessage("Connect to the server and choose a nickname first.", true);
+        return;
+    }
+
+    socket.emit("lobby:join", { code }, (response) => {
+        if (!response?.ok) {
+            showLobbyMessage(response?.error || "Could not join lobby.", true);
+            return;
+        }
+        showLobbyMessage("You joined the lobby.");
+        renderCurrentLobby(response.lobby);
+        lobbyCodeInput.value = "";
+    });
+}
+
+createForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    createLobby(lobbyNameInput.value.trim(), privateCheckbox.checked);
+});
+
+joinForm.addEventListener("submit", (event) => {
+    event.preventDefault();
+    joinLobby(lobbyCodeInput.value.trim().toUpperCase());
+});
+
+lobbyCodeInput.addEventListener("input", () => {
+    lobbyCodeInput.value = lobbyCodeInput.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, "").slice(0, 6);
+});
+
+leaveLobbyButton.addEventListener("click", () => {
+    if (!socket?.connected) return;
+    socket.emit("lobby:leave", (response) => {
+        if (response?.ok) {
+            renderCurrentLobby(null);
+            showLobbyMessage("You left the lobby.");
+        }
+    });
+});
+
 if (typeof io === "undefined") {
-    updateConnectionStatus(
-        "Could not load Socket.IO client.",
-        "disconnected"
-    );
+    setConnectionStatus("Could not load Socket.IO client.", "disconnected");
+    setLobbyControlsEnabled(false);
 } else {
-    const socket = io(SERVER_URL);
+    socket = io(SERVER_URL);
+    setLobbyControlsEnabled(false);
 
     socket.on("connect", () => {
-        updateConnectionStatus(
-            "Connected to ASYMPTOTE server!",
-            "connected"
-        );
-
+        setConnectionStatus("Connected to ASYMPTOTE server!", "connected");
         console.log("Connected to server:", socket.id);
+        registerSavedIdentity();
     });
 
     socket.on("server:welcome", (data) => {
@@ -34,71 +278,60 @@ if (typeof io === "undefined") {
     });
 
     socket.on("disconnect", () => {
-        updateConnectionStatus(
-            "Disconnected from server. Reconnecting...",
-            "disconnected"
-        );
-
+        identityReady = false;
+        setConnectionStatus("Disconnected from server. Reconnecting...", "disconnected");
+        setLobbyControlsEnabled(false);
         console.log("Disconnected from server.");
     });
 
     socket.on("connect_error", (error) => {
-        updateConnectionStatus(
-            "Connection failed. Retrying...",
-            "disconnected"
-        );
-
+        setConnectionStatus("Connection failed. Retrying...", "disconnected");
         console.error("Connection error:", error.message);
     });
+
+    socket.on("lobbies:public", (lobbies) => {
+        publicLobbies = Array.isArray(lobbies) ? lobbies : [];
+        renderPublicLobbies();
+    });
+
+    socket.on("lobby:state", (lobby) => {
+        if (currentLobby && currentLobby.code === lobby.code) {
+            renderCurrentLobby(lobby);
+        }
+    });
+
+    window.addEventListener("asymptote:identity-updated", (event) => {
+        if (!socket.connected) return;
+        identityReady = false;
+        setLobbyControlsEnabled(false);
+        socket.emit("identity:register", event.detail, (response) => {
+            if (response?.ok) {
+                identityReady = true;
+                markIdentityAccepted({ guestId: response.guestId, nickname: response.nickname });
+                setLobbyControlsEnabled(true);
+                showLobbyMessage(`Nickname updated to ${response.nickname}.`);
+                socket.emit("lobbies:request");
+            } else {
+                handleIdentityRejected(event.detail, response?.error || "Guest identity update failed.");
+            }
+        });
+    });
+
+    window.addEventListener("asymptote:identity-forgotten", (event) => {
+        identityReady = false;
+        setLobbyControlsEnabled(false);
+        if (!socket.connected) return;
+
+        const guestId = event.detail?.guestId;
+        if (!guestId) return;
+
+        socket.emit("identity:forget", { guestId }, (response) => {
+            if (response?.ok) {
+                renderCurrentLobby(null);
+                showLobbyMessage("Your guest identity was forgotten by the server.");
+            } else {
+                showLobbyMessage(response?.error || "The server could not forget this identity.", true);
+            }
+        });
+    });
 }
-
-
-// ==========================================
-// ASYMPTOTE - EXISTING LOBBY PASSWORD UI
-// ==========================================
-
-const joinButton = document.querySelector(".join-btn");
-const passwordRow = document.querySelector("#lobby-password-row");
-const lobbyInfo = joinButton.closest(".lobby-info");
-
-const closePasswordRow = () => {
-    joinButton.setAttribute("aria-expanded", "false");
-    passwordRow.classList.remove("is-open");
-    passwordRow.classList.remove("particles-visible");
-    passwordRow.setAttribute("aria-hidden", "true");
-    passwordRow.inert = true;
-    lobbyInfo.classList.remove("is-expanded");
-};
-
-joinButton.addEventListener("click", (event) => {
-    event.stopPropagation();
-
-    if (joinButton.getAttribute("aria-expanded") === "true") {
-        closePasswordRow();
-        return;
-    }
-
-    joinButton.setAttribute("aria-expanded", "true");
-    passwordRow.classList.add("is-open");
-    passwordRow.setAttribute("aria-hidden", "false");
-    passwordRow.inert = false;
-    lobbyInfo.classList.add("is-expanded");
-
-    passwordRow.querySelector("input").focus();
-});
-
-passwordRow.addEventListener("transitionend", (event) => {
-    if (
-        event.target === passwordRow &&
-        event.propertyName === "max-height" &&
-        passwordRow.classList.contains("is-open")
-    ) {
-        passwordRow.classList.add("particles-visible");
-    }
-});
-
-document.addEventListener("click", (event) => {
-    if (!passwordRow.contains(event.target)) {
-        closePasswordRow();
-    }
-});

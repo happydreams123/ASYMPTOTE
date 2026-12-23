@@ -1,0 +1,142 @@
+/* Shared nickname control: used on the front page and lobby page. */
+.nickname-widget {
+    position: fixed;
+    top: 1rem;
+    right: 1.25rem;
+    z-index: 1000;
+    font-family: Quantico, sans-serif;
+}
+
+.nickname-trigger {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    max-width: min(18rem, calc(100vw - 2rem));
+    padding: 0.7rem 1rem;
+    border: 1px solid rgb(230, 230, 230);
+    border-radius: 0.35rem;
+    background: rgb(30, 30, 30);
+    color: white;
+    font: inherit;
+    font-size: 0.95rem;
+    cursor: pointer;
+    box-shadow: 0 4px 18px rgb(0 0 0 / 30%);
+    transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.nickname-trigger:hover,
+.nickname-trigger:focus-visible {
+    background: rgb(65, 20, 20);
+    border-color: rgb(255, 90, 90);
+}
+
+.nickname-trigger-icon {
+    color: rgb(255, 90, 90);
+    font-size: 0.7rem;
+}
+
+.nickname-panel {
+    position: absolute;
+    top: calc(100% + 0.65rem);
+    right: 0;
+    width: min(21rem, calc(100vw - 2rem));
+    padding: 1rem;
+    border: 1px solid rgb(190, 190, 190);
+    border-radius: 0.4rem;
+    background: rgb(25, 25, 25);
+    color: white;
+    box-shadow: 0 8px 28px rgb(0 0 0 / 55%);
+}
+
+.nickname-panel[hidden] {
+    display: none;
+}
+
+.nickname-panel form {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.nickname-panel label {
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.nickname-panel input {
+    width: 100%;
+    min-width: 0;
+    padding: 0.7rem;
+    border: 1px solid rgb(170, 170, 170);
+    border-radius: 0.25rem;
+    outline: none;
+    background: rgb(12, 12, 12);
+    color: white;
+    font: inherit;
+    font-size: 1rem;
+}
+
+.nickname-panel input:focus {
+    border-color: rgb(255, 90, 90);
+}
+
+.nickname-help,
+.nickname-error {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.4;
+}
+
+.nickname-help {
+    color: rgb(190, 190, 190);
+}
+
+.nickname-error {
+    color: rgb(255, 115, 115);
+}
+
+.nickname-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.25rem;
+}
+
+.nickname-actions button {
+    padding: 0.65rem 0.75rem;
+    border: 1px solid white;
+    border-radius: 0.25rem;
+    font: inherit;
+    cursor: pointer;
+}
+
+.nickname-save {
+    background: white;
+    color: rgb(20, 20, 20);
+}
+
+.nickname-save:hover {
+    background: rgb(220, 220, 220);
+}
+
+.nickname-forget {
+    background: transparent;
+    color: rgb(255, 150, 150);
+    border-color: rgb(150, 75, 75) !important;
+}
+
+.nickname-forget:hover {
+    background: rgb(65, 20, 20);
+}
+
+@media (max-width: 34rem) {
+    .nickname-widget {
+        top: 0.6rem;
+        right: 0.6rem;
+    }
+
+    .nickname-trigger {
+        padding: 0.55rem 0.7rem;
+        font-size: 0.82rem;
+    }
+}
