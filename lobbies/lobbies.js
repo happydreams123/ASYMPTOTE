@@ -20,11 +20,19 @@ const currentLobbyPrivacy = document.querySelector("#current-lobby-privacy");
 const currentPlayerCount = document.querySelector("#current-player-count");
 const currentPlayerList = document.querySelector("#current-player-list");
 const leaveLobbyButton = document.querySelector("#leave-lobby-button");
+const startGameButton = document.querySelector("#start-game-button");
+const matchTransition = document.querySelector("#match-transition");
+const matchTransitionTitle = document.querySelector("#match-transition-title");
+const matchCountdownNumber = document.querySelector("#match-countdown-number");
+const matchTransitionSubtitle = document.querySelector("#match-transition-subtitle");
+const matchScreen = document.querySelector("#match-screen");
 
 let socket = null;
 let identityReady = false;
 let currentLobby = null;
 let publicLobbies = [];
+let countdownInterval = null;
+let activeCountdownEndsAt = null;
 
 const ACCEPTED_IDENTITY_KEY = "asymptote.acceptedIdentity";
 
@@ -157,8 +165,11 @@ function renderPublicLobbies() {
         const joinButton = document.createElement("button");
         joinButton.className = "primary-btn card-join-btn";
         joinButton.type = "button";
-        joinButton.textContent = lobby.playerCount >= lobby.maxPlayers ? "Full" : "Join";
-        joinButton.disabled = !identityReady || lobby.playerCount >= lobby.maxPlayers || Boolean(currentLobby);
+        joinButton.textContent = lobby.status === "PLAYING"
+            ? "In Game"
+            : lobby.status === "COUNTDOWN" ? "Starting..."
+            : lobby.playerCount >= lobby.maxPlayers ? "Full" : "Join";
+        joinButton.disabled = !identityReady || lobby.playerCount >= lobby.maxPlayers || lobby.status !== "WAITING" || Boolean(currentLobby);
         joinButton.addEventListener("click", () => joinLobby(lobby.code));
 
         card.append(details, joinButton);
@@ -176,6 +187,13 @@ function renderCurrentLobby(lobby) {
     }
 
     currentLobbyPanel.hidden = false;
+    const isHost = lobby.players.some((player) => player.isHost && player.nickname === getSavedIdentity().nickname);
+    startGameButton.hidden = !isHost;
+    startGameButton.disabled = lobby.status !== "WAITING" || lobby.players.length < 2;
+    startGameButton.textContent = lobby.status === "COUNTDOWN"
+        ? "Starting..."
+        : lobby.status === "PLAYING" ? "Match Started" : "Start Game";
+    leaveLobbyButton.disabled = lobby.status === "PLAYING";
     currentLobbyName.textContent = lobby.name;
     currentLobbyCode.textContent = lobby.code;
     currentLobbyPrivacy.textContent = lobby.isPrivate
@@ -201,6 +219,50 @@ function renderCurrentLobby(lobby) {
     }
 
     renderPublicLobbies();
+}
+
+function stopCountdownDisplay() {
+    if (countdownInterval) clearInterval(countdownInterval);
+    countdownInterval = null;
+    activeCountdownEndsAt = null;
+}
+
+function showCountdown(countdownEndsAt) {
+    stopCountdownDisplay();
+    activeCountdownEndsAt = countdownEndsAt;
+    matchScreen.hidden = true;
+    matchTransition.hidden = false;
+    matchTransition.classList.remove("is-ending");
+    matchTransitionTitle.textContent = "GAME STARTING";
+    matchTransitionSubtitle.textContent = "Preparing the match...";
+    const update = () => {
+        const remainingMs = Math.max(0, activeCountdownEndsAt - Date.now());
+        const seconds = Math.ceil(remainingMs / 1000);
+        matchCountdownNumber.textContent = String(seconds);
+        if (remainingMs <= 0) {
+            clearInterval(countdownInterval);
+            countdownInterval = null;
+            matchTransitionTitle.textContent = "STARTING";
+            matchCountdownNumber.textContent = "";
+            matchTransitionSubtitle.textContent = "Entering the match...";
+            matchTransition.classList.add("is-ending");
+        }
+    };
+    update();
+    countdownInterval = setInterval(update, 50);
+}
+
+function cancelCountdownDisplay(reason) {
+    stopCountdownDisplay();
+    matchTransition.hidden = true;
+    matchTransition.classList.remove("is-ending");
+    showLobbyMessage(reason || "The match start was cancelled.", true);
+}
+
+function showMatchScreen() {
+    stopCountdownDisplay();
+    matchTransition.hidden = true;
+    matchScreen.hidden = false;
 }
 
 function createLobby(name, isPrivate) {
@@ -250,6 +312,19 @@ lobbyCodeInput.addEventListener("input", () => {
     lobbyCodeInput.value = lobbyCodeInput.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, "").slice(0, 6);
 });
 
+startGameButton.addEventListener("click", () => {
+    if (!socket?.connected || !currentLobby) return;
+    startGameButton.disabled = true;
+    socket.emit("match:start", (response) => {
+        if (!response?.ok) {
+            startGameButton.disabled = false;
+            showLobbyMessage(response?.error || "Could not start the match.", true);
+            return;
+        }
+        showLobbyMessage("Match countdown started.");
+    });
+});
+
 leaveLobbyButton.addEventListener("click", () => {
     if (!socket?.connected) return;
     socket.emit("lobby:leave", (response) => {
@@ -278,6 +353,8 @@ if (typeof io === "undefined") {
     });
 
     socket.on("disconnect", () => {
+        stopCountdownDisplay();
+        matchTransition.hidden = true;
         identityReady = false;
         setConnectionStatus("Disconnected from server. Reconnecting...", "disconnected");
         setLobbyControlsEnabled(false);
@@ -298,6 +375,19 @@ if (typeof io === "undefined") {
         if (currentLobby && currentLobby.code === lobby.code) {
             renderCurrentLobby(lobby);
         }
+    });
+
+    socket.on("match:countdown", (data) => {
+        if (Number.isFinite(data?.countdownEndsAt)) showCountdown(data.countdownEndsAt);
+    });
+
+    socket.on("match:countdown-cancelled", (data) => {
+        cancelCountdownDisplay(data?.reason);
+    });
+
+    socket.on("match:started", () => {
+        showMatchScreen();
+        showLobbyMessage("The match has started.");
     });
 
     window.addEventListener("asymptote:identity-updated", (event) => {

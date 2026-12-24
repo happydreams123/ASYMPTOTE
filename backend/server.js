@@ -19,7 +19,7 @@ const io = new Server(server, {
 const activeGuests = new Map();
 const lobbies = new Map();
 
-const MAX_PLAYERS = 3;
+const MAX_PLAYERS = 6;
 const LOBBY_CODE_LENGTH = 6;
 const LOBBY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const NICKNAME_PATTERN = /^[A-Za-z0-9 _-]{3,16}$/;
@@ -57,6 +57,7 @@ function getPublicLobbyList() {
             name: lobby.name,
             playerCount: lobby.players.size,
             maxPlayers: MAX_PLAYERS,
+            status: lobby.status || "WAITING",
             hostNickname: lobby.players.get(lobby.hostGuestId)?.nickname || "Unknown"
         }));
 }
@@ -87,6 +88,7 @@ function makeLobbyState(lobby) {
         name: lobby.name,
         isPrivate: lobby.isPrivate,
         maxPlayers: MAX_PLAYERS,
+        status: lobby.status || "WAITING",
         players: [...lobby.players.values()].map((player) => ({
             nickname: player.nickname,
             isHost: player.guestId === lobby.hostGuestId
@@ -96,6 +98,19 @@ function makeLobbyState(lobby) {
 
 function broadcastLobbyState(lobby) {
     io.to(lobby.code).emit("lobby:state", makeLobbyState(lobby));
+}
+
+function cancelLobbyCountdown(lobby, reason) {
+    if (!lobby || lobby.status !== "COUNTDOWN") return;
+    if (lobby.countdownTimer) clearTimeout(lobby.countdownTimer);
+    lobby.countdownTimer = null;
+    lobby.status = "WAITING";
+    io.to(lobby.code).emit("match:countdown-cancelled", {
+        reason: reason || "A player disconnected. The match start was cancelled."
+    });
+    broadcastLobbyState(lobby);
+    broadcastPublicLobbyList();
+    console.log(`Match countdown cancelled in lobby ${lobby.code}: ${reason || "cancelled"}`);
 }
 
 function removePlayerFromLobby(socket) {
@@ -113,6 +128,10 @@ function removePlayerFromLobby(socket) {
 
     lobby.players.delete(guestId);
     socket.leave(code);
+
+    if (lobby.status === "COUNTDOWN") {
+        cancelLobbyCountdown(lobby, "A player disconnected or left. The match start was cancelled.");
+    }
 
     if (lobby.players.size === 0) {
         lobbies.delete(code);
@@ -139,6 +158,10 @@ function removeGuestFromAllLobbies(guestId) {
 
         lobby.players.delete(guestId);
         publicListChanged = true;
+
+        if (lobby.status === "COUNTDOWN") {
+            cancelLobbyCountdown(lobby, "A player left. The match start was cancelled.");
+        }
 
         if (lobby.players.size === 0) {
             lobbies.delete(code);
@@ -251,6 +274,8 @@ io.on("connection", (socket) => {
             name,
             isPrivate: payload?.isPrivate === true,
             hostGuestId: socket.data.guestId,
+            status: "WAITING",
+            countdownTimer: null,
             players: new Map()
         };
 
@@ -294,6 +319,11 @@ io.on("connection", (socket) => {
             return;
         }
 
+        if (lobby.status !== "WAITING") {
+            reply({ ok: false, error: "This lobby is starting or the match has already begun." });
+            return;
+        }
+
         if (lobby.players.has(socket.data.guestId)) {
             reply({ ok: false, error: "Your guest identity is already in this lobby." });
             return;
@@ -317,6 +347,71 @@ io.on("connection", (socket) => {
         reply({ ok: true, lobby: makeLobbyState(lobby) });
         broadcastLobbyState(lobby);
         broadcastPublicLobbyList();
+    });
+
+    socket.on("match:start", (acknowledge) => {
+        const reply = typeof acknowledge === "function" ? acknowledge : () => {};
+        if (!requireRegisteredIdentity(socket, reply)) return;
+
+        const code = socket.data.lobbyCode;
+        const lobby = code ? lobbies.get(code) : null;
+        if (!lobby) {
+            reply({ ok: false, error: "You are not in a lobby." });
+            return;
+        }
+
+        const player = lobby.players.get(socket.data.guestId);
+        if (!player || player.socketId !== socket.id) {
+            reply({ ok: false, error: "Your active lobby connection could not be verified." });
+            return;
+        }
+
+        if (lobby.hostGuestId !== socket.data.guestId) {
+            reply({ ok: false, error: "Only the host can start the match." });
+            return;
+        }
+
+        if (lobby.status !== "WAITING") {
+            reply({ ok: false, error: "This match is already starting or has started." });
+            return;
+        }
+
+        if (lobby.players.size < 2) {
+            reply({ ok: false, error: "At least 2 players are required to start." });
+            return;
+        }
+
+        const countdownEndsAt = Date.now() + 3000;
+        lobby.status = "COUNTDOWN";
+        io.to(code).emit("match:countdown", { countdownEndsAt });
+        broadcastLobbyState(lobby);
+        broadcastPublicLobbyList();
+        reply({ ok: true, countdownEndsAt });
+
+        lobby.countdownTimer = setTimeout(() => {
+            const currentLobby = lobbies.get(code);
+            if (currentLobby !== lobby || lobby.status !== "COUNTDOWN") return;
+
+            // Revalidate immediately before entering the match.
+            const hostStillPresent = lobby.players.has(lobby.hostGuestId);
+            if (!hostStillPresent || lobby.players.size < 2) {
+                cancelLobbyCountdown(lobby, "The lobby is no longer ready. The match start was cancelled.");
+                return;
+            }
+
+            lobby.status = "PLAYING";
+            lobby.countdownTimer = null;
+            io.to(code).emit("match:started", {
+                startedAt: Date.now(),
+                players: [...lobby.players.values()].map((entry) => ({
+                    nickname: entry.nickname,
+                    isHost: entry.guestId === lobby.hostGuestId
+                }))
+            });
+            broadcastLobbyState(lobby);
+            broadcastPublicLobbyList();
+            console.log(`Match started in lobby ${code}`);
+        }, 3000);
     });
 
     socket.on("lobby:leave", (acknowledge) => {

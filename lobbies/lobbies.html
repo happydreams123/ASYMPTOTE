@@ -67,7 +67,7 @@
                 <h2>Join with a code</h2>
                 <label for="lobby-code-input">Six-character lobby code</label>
                 <input id="lobby-code-input" name="lobbyCode" type="text"
-                    maxlength="6" minlength="6" placeholder="ABC123"
+                    maxlength="6" minlength="6" placeholder="ABC234"
                     autocomplete="off" spellcheck="false" required>
                 <button class="primary-btn" type="submit">Join lobby</button>
             </form>
@@ -82,7 +82,10 @@
                     <h2 id="current-lobby-name">Lobby</h2>
                     <p class="lobby-code-line">Code: <strong id="current-lobby-code"></strong></p>
                 </div>
-                <button id="leave-lobby-button" class="secondary-btn" type="button">Leave lobby</button>
+                <div class="lobby-actions">
+                    <button id="start-game-button" class="primary-btn" type="button" hidden>Start Game</button>
+                    <button id="leave-lobby-button" class="secondary-btn" type="button">Leave lobby</button>
+                </div>
             </div>
             <p id="current-lobby-privacy"></p>
             <h3>Players <span id="current-player-count"></span></h3>
@@ -92,13 +95,26 @@
         <section class="public-lobbies-section">
             <div class="section-heading">
                 <h2>Public lobbies</h2>
-                <span>Up to 3 players each</span>
+                <span>Up to 6 players each</span>
             </div>
             <div id="lobbies-list" class="lobbies-list">
                 <p class="empty-state">Loading public lobbies...</p>
             </div>
         </section>
     </main>
+
+    <section id="match-transition" class="match-transition" hidden aria-live="assertive">
+        <p class="match-transition-eyebrow">ASYMPTOTE</p>
+        <h1 id="match-transition-title">GAME STARTING</h1>
+        <p id="match-countdown-number" class="match-countdown-number">3</p>
+        <p id="match-transition-subtitle">Preparing the match...</p>
+    </section>
+
+    <section id="match-screen" class="match-screen" hidden aria-live="polite">
+        <p class="match-transition-eyebrow">ASYMPTOTE</p>
+        <h1>THE MATCH HAS BEGUN</h1>
+        <p>The match is now live. The game world is the next milestone.</p>
+    </section>
 
     <script src="https://supreme-chainsaw-q7w9977545992967v-3000.app.github.dev/socket.io/socket.io.js"></script>
     <script src="lobbies.js"></script>
