@@ -2,6 +2,7 @@ require("dotenv").config();
 
 const express = require("express");
 const http = require("http");
+const path = require("path");
 const crypto = require("crypto");
 const { Server } = require("socket.io");
 
@@ -60,6 +61,186 @@ const LOBBY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const NICKNAME_PATTERN = /^[A-Za-z0-9 _-]{3,16}$/;
 const GUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+
+// GitHub OAuth developer authentication. Sessions are intentionally kept in
+// memory for this prototype; a Render restart requires the developer to sign in again.
+const developerSessions = new Map();
+const DEVELOPER_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+
+function parseCookies(header = "") {
+    const cookies = {};
+    for (const part of header.split(";")) {
+        const separator = part.indexOf("=");
+        if (separator < 0) continue;
+        const key = part.slice(0, separator).trim();
+        const value = part.slice(separator + 1).trim();
+        try {
+            cookies[key] = decodeURIComponent(value);
+        } catch {
+            cookies[key] = "";
+        }
+    }
+    return cookies;
+}
+
+function setCookie(res, name, value, options = {}) {
+    const parts = [`${name}=${encodeURIComponent(value)}`, "Path=" + (options.path || "/"), "HttpOnly", "Secure", "SameSite=Lax"];
+    if (options.maxAge !== undefined) parts.push(`Max-Age=${options.maxAge}`);
+    res.append("Set-Cookie", parts.join("; "));
+}
+
+function clearCookie(res, name, cookiePath = "/") {
+    res.append("Set-Cookie", `${name}=; Path=${cookiePath}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`);
+}
+
+function getDeveloperSession(req) {
+    const token = parseCookies(req.headers.cookie)["asymptote_dev_session"];
+    if (!token) return null;
+    const session = developerSessions.get(token);
+    if (!session) return null;
+    if (Date.now() - session.createdAt > DEVELOPER_SESSION_TTL_MS) {
+        developerSessions.delete(token);
+        return null;
+    }
+    return { token, ...session };
+}
+
+function requireDeveloperSession(req, res, next) {
+    const session = getDeveloperSession(req);
+    if (!session) {
+        res.status(401).json({ ok: false, error: "Developer authentication required." });
+        return;
+    }
+    req.developer = session;
+    next();
+}
+
+app.get("/auth/github", (req, res) => {
+    const clientId = process.env.GITHUB_CLIENT_ID;
+    if (!clientId) {
+        res.status(503).send("GitHub sign-in is not configured yet. Add GITHUB_CLIENT_ID in Render.");
+        return;
+    }
+
+    const state = crypto.randomBytes(32).toString("hex");
+    setCookie(res, "asymptote_oauth_state", state, {
+        path: "/auth/github/callback",
+        maxAge: Math.floor(OAUTH_STATE_TTL_MS / 1000)
+    });
+
+    const authorizeUrl = new URL("https://github.com/login/oauth/authorize");
+    authorizeUrl.searchParams.set("client_id", clientId);
+    authorizeUrl.searchParams.set("redirect_uri", "https://asymptote-backend.onrender.com/auth/github/callback");
+    authorizeUrl.searchParams.set("scope", "read:user");
+    authorizeUrl.searchParams.set("state", state);
+    res.redirect(authorizeUrl.toString());
+});
+
+app.get("/auth/github/callback", async (req, res) => {
+    const expectedState = parseCookies(req.headers.cookie)["asymptote_oauth_state"];
+    const receivedState = typeof req.query.state === "string" ? req.query.state : "";
+    clearCookie(res, "asymptote_oauth_state", "/auth/github/callback");
+
+    if (!expectedState || !receivedState ||
+        expectedState.length !== receivedState.length ||
+        !crypto.timingSafeEqual(Buffer.from(expectedState), Buffer.from(receivedState))) {
+        res.status(400).send("GitHub sign-in could not be verified. Please try again.");
+        return;
+    }
+
+    if (typeof req.query.error === "string" || typeof req.query.code !== "string") {
+        res.status(401).send("GitHub sign-in was cancelled or denied.");
+        return;
+    }
+
+    const clientId = process.env.GITHUB_CLIENT_ID;
+    const clientSecret = process.env.GITHUB_CLIENT_SECRET;
+    const allowedUserId = process.env.GITHUB_ALLOWED_USER_ID;
+
+    if (!clientId || !clientSecret || !allowedUserId) {
+        res.status(503).send("Developer sign-in is not fully configured. Check Render environment variables.");
+        return;
+    }
+
+    try {
+        const tokenResponse = await fetch("https://github.com/login/oauth/access_token", {
+            method: "POST",
+            headers: {
+                "Accept": "application/json",
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                client_id: clientId,
+                client_secret: clientSecret,
+                code: req.query.code
+            })
+        });
+        const tokenData = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokenData.access_token) {
+            console.error("GitHub OAuth token exchange failed:", tokenData.error || tokenResponse.status);
+            res.status(502).send("GitHub sign-in failed during token exchange.");
+            return;
+        }
+
+        const userResponse = await fetch("https://api.github.com/user", {
+            headers: {
+                "Accept": "application/vnd.github+json",
+                "Authorization": `Bearer ${tokenData.access_token}`,
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "ASYMPTOTE-Developer-Panel"
+            }
+        });
+        if (!userResponse.ok) {
+            res.status(502).send("GitHub account verification failed.");
+            return;
+        }
+
+        const githubUser = await userResponse.json();
+        if (String(githubUser.id) !== String(allowedUserId)) {
+            console.warn(`Rejected developer sign-in for GitHub account ID ${githubUser.id}.`);
+            res.status(403).send("This GitHub account is not authorized to access the ASYMPTOTE developer panel.");
+            return;
+        }
+
+        const sessionToken = crypto.randomBytes(32).toString("hex");
+        developerSessions.set(sessionToken, {
+            githubId: String(githubUser.id),
+            login: String(githubUser.login || "developer"),
+            avatarUrl: typeof githubUser.avatar_url === "string" ? githubUser.avatar_url : "",
+            createdAt: Date.now()
+        });
+        setCookie(res, "asymptote_dev_session", sessionToken, {
+            maxAge: Math.floor(DEVELOPER_SESSION_TTL_MS / 1000)
+        });
+
+        // The OAuth access token is deliberately not stored after identity verification.
+        res.redirect("/developer/");
+    } catch (error) {
+        console.error("GitHub OAuth callback error:", error.message);
+        res.status(502).send("GitHub sign-in could not be completed. Please try again.");
+    }
+});
+
+app.get("/auth/me", requireDeveloperSession, (req, res) => {
+    res.json({
+        ok: true,
+        user: {
+            githubId: req.developer.githubId,
+            login: req.developer.login,
+            avatarUrl: req.developer.avatarUrl
+        }
+    });
+});
+
+app.post("/auth/logout", requireDeveloperSession, (req, res) => {
+    developerSessions.delete(req.developer.token);
+    clearCookie(res, "asymptote_dev_session");
+    res.json({ ok: true });
+});
+
+app.use("/developer", express.static(path.join(__dirname, "developer")));
+
 app.get("/", (req, res) => {
     res.json({
         message: "ASYMPTOTE backend is running!",
@@ -100,6 +281,39 @@ function getPublicLobbyList() {
 function broadcastPublicLobbyList() {
     io.emit("lobbies:public", getPublicLobbyList());
 }
+
+
+// Read-only developer overview. This endpoint includes private lobbies and is
+// protected by the server-side GitHub-account allowlist session.
+app.get("/developer/api/overview", requireDeveloperSession, (req, res) => {
+    const connectedPlayers = [...activeGuests.entries()].map(([guestId, guest]) => ({
+        guestId,
+        nickname: guest.nickname,
+        connectionCount: guest.sockets.size
+    }));
+
+    const allLobbies = [...lobbies.values()].map((lobby) => ({
+        code: lobby.code,
+        name: lobby.name,
+        visibility: lobby.isPrivate ? "PRIVATE" : "PUBLIC",
+        status: lobby.status || "WAITING",
+        playerCount: lobby.players.size,
+        maxPlayers: MAX_PLAYERS,
+        hostNickname: lobby.players.get(lobby.hostGuestId)?.nickname || "Unknown",
+        players: [...lobby.players.values()].map((player) => ({
+            nickname: player.nickname,
+            isHost: player.guestId === lobby.hostGuestId
+        }))
+    }));
+
+    res.json({
+        ok: true,
+        connectedPlayerCount: connectedPlayers.length,
+        lobbyCount: allLobbies.length,
+        connectedPlayers,
+        lobbies: allLobbies
+    });
+});
 
 function normalizeNickname(nickname) {
     return nickname.trim().toLowerCase();

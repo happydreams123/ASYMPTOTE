@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ASYMPTOTE Developer Panel</title>
+  <link rel="stylesheet" href="/developer/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <p class="eyebrow">ASYMPTOTE / ADMINISTRATION</p>
+      <h1>Developer Panel</h1>
+      <p class="muted">Private server overview</p>
+    </header>
+    <section id="login-card" class="panel">
+      <h2>Developer sign-in</h2>
+      <p>Sign in with the authorized GitHub account to view live server information.</p>
+      <a class="button" href="/auth/github">Continue with GitHub</a>
+      <p class="note">Only the GitHub account configured by the server administrator is authorized.</p>
+    </section>
+    <section id="dashboard" hidden>
+      <div class="toolbar">
+        <div><h2 id="welcome">Welcome</h2><p class="muted">Authenticated developer session</p></div>
+        <button id="logout" class="secondary">Sign out</button>
+      </div>
+      <div class="stats">
+        <article class="panel"><span class="muted">Connected guests</span><strong id="player-count">0</strong></article>
+        <article class="panel"><span class="muted">Active lobbies</span><strong id="lobby-count">0</strong></article>
+      </div>
+      <section class="panel">
+        <div class="toolbar"><h2>All active lobbies</h2><button id="refresh" class="secondary">Refresh</button></div>
+        <p class="muted">Includes private lobbies. This first version is read-only.</p>
+        <div id="lobbies" class="items"><p class="muted">Loading...</p></div>
+      </section>
+      <section class="panel">
+        <h2>Connected players</h2>
+        <div id="players" class="items"><p class="muted">Loading...</p></div>
+      </section>
+      <p id="status" class="muted" role="status"></p>
+    </section>
+  </main>
+  <script src="/developer/app.js"></script>
+</body>
+</html>
