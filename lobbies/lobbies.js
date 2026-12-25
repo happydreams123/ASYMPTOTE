@@ -2,25 +2,9 @@
 // ASYMPTOTE - GUEST IDENTITY + MULTIPLAYER LOBBIES
 // ==========================================
 
-// Choose the backend that belongs to this frontend environment.
-// Codespaces port 5500 maps to the matching port 3000 hostname.
-// Localhost uses localhost:3000. GitHub Pages temporarily uses the
-// existing Codespaces backend until the Render URL is configured.
-const CODESPACES_BACKEND_URL = "https://supreme-chainsaw-q7w9977545992967v-3000.app.github.dev";
-const RENDER_BACKEND_URL = ""; // Fill in after the Render service is deployed.
-
-function getBackendUrl() {
-    const host = window.location.hostname;
-    if (host === "localhost" || host === "127.0.0.1") {
-        return "http://" + host + ":3000";
-    }
-    if (host.endsWith("-5500.app.github.dev")) {
-        return window.location.protocol + "//" + host.replace("-5500.app.github.dev", "-3000.app.github.dev");
-    }
-    return RENDER_BACKEND_URL || CODESPACES_BACKEND_URL;
-}
-
-const SERVER_URL = getBackendUrl();
+// All browser frontends use the single public Render backend.
+// Localhost, Codespaces, and GitHub Pages never select a local backend.
+const SERVER_URL = "https://asymptote-backend.onrender.com";
 
 const connectionStatus = document.querySelector("#connection-status");
 const lobbyMessage = document.querySelector("#lobby-message");

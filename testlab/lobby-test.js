@@ -1,7 +1,7 @@
 const { io } = require("socket.io-client");
 const { randomUUID, randomInt } = require("crypto");
 
-const SERVER_URL = "http://127.0.0.1:3000";
+const SERVER_URL = "https://asymptote-backend.onrender.com";
 const BOT_COUNT = 7;
 const ACK_TIMEOUT_MS = 5000;
 

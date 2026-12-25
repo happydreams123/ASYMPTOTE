@@ -2,7 +2,7 @@ const { io } = require("socket.io-client");
 const { randomUUID, randomInt } = require("crypto");
 
 // Fixed local-only address. Do not accept server URLs from input.
-const SERVER_URL = "http://127.0.0.1:3000";
+const SERVER_URL = "https://asymptote-backend.onrender.com";
 
 const nickname = `TL-Bot${randomInt(1000, 10000)}`;
 const guestId = randomUUID();
@@ -29,7 +29,7 @@ const timeout = setTimeout(() => {
 }, 10000);
 
 socket.on("connect", () => {
-    console.log("🟢 Connected to local ASYMPTOTE server.");
+    console.log("🟢 Connected to Render ASYMPTOTE server.");
     console.log(`🤖 Test identity: ${nickname}`);
 
     socket.timeout(5000).emit(
