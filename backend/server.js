@@ -324,7 +324,7 @@ io.on("connection", (socket) => {
         socket.data.lobbyCode = code;
         socket.join(code);
 
-        console.log(`Lobby created: ${name} (${code})`);
+        console.log(`Lobby created [${lobby.isPrivate ? "PRIVATE" : "PUBLIC"}]: ${name} (${code})`);
         reply({ ok: true, lobby: makeLobbyState(lobby) });
         broadcastLobbyState(lobby);
         broadcastPublicLobbyList();
