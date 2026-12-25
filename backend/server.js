@@ -8,10 +8,34 @@ const { Server } = require("socket.io");
 const app = express();
 const server = http.createServer(app);
 
+// Browser connections are limited to the official GitHub Pages site and
+// local development origins. Native TestLab clients have no Origin header
+// and remain allowed. CORS is not authentication; private actions still
+// require server-side authorization.
+const allowedOrigins = new Set([
+    "https://happydreams123.github.io",
+    "http://localhost:5500",
+    "http://127.0.0.1:5500"
+]);
+
+function isAllowedOrigin(origin) {
+    return !origin || allowedOrigins.has(origin);
+}
+
 const io = new Server(server, {
     cors: {
-        origin: "*",
+        origin: (origin, callback) => {
+            if (isAllowedOrigin(origin)) {
+                callback(null, true);
+            } else {
+                callback(new Error("Origin not allowed by ASYMPTOTE."));
+            }
+        },
         methods: ["GET", "POST"]
+    },
+    allowRequest: (request, callback) => {
+        const origin = request.headers.origin;
+        callback(null, isAllowedOrigin(origin));
     }
 });
 
