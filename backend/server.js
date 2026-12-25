@@ -19,7 +19,18 @@ const allowedOrigins = new Set([
 ]);
 
 function isAllowedOrigin(origin) {
-    return !origin || allowedOrigins.has(origin);
+    if (!origin || allowedOrigins.has(origin)) return true;
+
+    // GitHub Codespaces forwards Live Server (port 5500) and the backend
+    // (port 3000) under matching *.app.github.dev hostnames.
+    try {
+        const parsed = new URL(origin);
+        return parsed.protocol === "https:" &&
+            parsed.hostname.endsWith("-5500.app.github.dev") &&
+            parsed.port === "";
+    } catch {
+        return false;
+    }
 }
 
 const io = new Server(server, {

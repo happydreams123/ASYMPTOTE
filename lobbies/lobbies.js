@@ -2,7 +2,25 @@
 // ASYMPTOTE - GUEST IDENTITY + MULTIPLAYER LOBBIES
 // ==========================================
 
-const SERVER_URL = "https://supreme-chainsaw-q7w9977545992967v-3000.app.github.dev";
+// Choose the backend that belongs to this frontend environment.
+// Codespaces port 5500 maps to the matching port 3000 hostname.
+// Localhost uses localhost:3000. GitHub Pages temporarily uses the
+// existing Codespaces backend until the Render URL is configured.
+const CODESPACES_BACKEND_URL = "https://supreme-chainsaw-q7w9977545992967v-3000.app.github.dev";
+const RENDER_BACKEND_URL = ""; // Fill in after the Render service is deployed.
+
+function getBackendUrl() {
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+        return "http://" + host + ":3000";
+    }
+    if (host.endsWith("-5500.app.github.dev")) {
+        return window.location.protocol + "//" + host.replace("-5500.app.github.dev", "-3000.app.github.dev");
+    }
+    return RENDER_BACKEND_URL || CODESPACES_BACKEND_URL;
+}
+
+const SERVER_URL = getBackendUrl();
 
 const connectionStatus = document.querySelector("#connection-status");
 const lobbyMessage = document.querySelector("#lobby-message");
@@ -335,10 +353,7 @@ leaveLobbyButton.addEventListener("click", () => {
     });
 });
 
-if (typeof io === "undefined") {
-    setConnectionStatus("Could not load Socket.IO client.", "disconnected");
-    setLobbyControlsEnabled(false);
-} else {
+function connectToBackend() {
     socket = io(SERVER_URL);
     setLobbyControlsEnabled(false);
 
@@ -425,3 +440,19 @@ if (typeof io === "undefined") {
         });
     });
 }
+
+const socketClientScript = document.createElement("script");
+socketClientScript.src = SERVER_URL + "/socket.io/socket.io.js";
+socketClientScript.onload = () => {
+    if (typeof io === "function") {
+        connectToBackend();
+    } else {
+        setConnectionStatus("Could not initialize Socket.IO client.", "disconnected");
+        setLobbyControlsEnabled(false);
+    }
+};
+socketClientScript.onerror = () => {
+    setConnectionStatus("Could not load Socket.IO client.", "disconnected");
+    setLobbyControlsEnabled(false);
+};
+document.head.appendChild(socketClientScript);
