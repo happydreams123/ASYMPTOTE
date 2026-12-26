@@ -142,9 +142,17 @@ app.get("/auth/github/callback", async (req, res) => {
     const receivedState = typeof req.query.state === "string" ? req.query.state : "";
     clearCookie(res, "asymptote_oauth_state", "/auth/github/callback");
 
-    if (!expectedState || !receivedState ||
-        expectedState.length !== receivedState.length ||
-        !crypto.timingSafeEqual(Buffer.from(expectedState), Buffer.from(receivedState))) {
+    const validState =
+        typeof expectedState === "string" &&
+        /^[a-f0-9]{64}$/i.test(expectedState) &&
+        typeof receivedState === "string" &&
+        /^[a-f0-9]{64}$/i.test(receivedState);
+
+    if (!validState ||
+        !crypto.timingSafeEqual(
+            Buffer.from(expectedState, "hex"),
+            Buffer.from(receivedState, "hex")
+        )) {
         res.status(400).send("GitHub sign-in could not be verified. Please try again.");
         return;
     }
