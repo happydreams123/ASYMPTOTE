@@ -8,6 +8,7 @@
 </head>
 <body>
   <main class="shell">
+    <div class="security-warning" role="alert">⚠️ NOT THE AUTHORIZED DEVELOPER? PLEASE CLOSE THIS WINDOW USING THE X IN THE TOP-RIGHT CORNER.</div>
     <header>
       <p class="eyebrow">ASYMPTOTE / ADMINISTRATION</p>
       <h1>Developer Panel</h1>
@@ -36,6 +37,11 @@
       <section class="panel">
         <h2>Connected players</h2>
         <div id="players" class="items"><p class="muted">Loading...</p></div>
+      </section>
+      <section class="panel">
+        <div class="toolbar"><h2>Bot Control</h2><button id="refresh-bots" class="secondary" type="button">Refresh bots</button></div>
+        <p class="muted">Only clients authenticated with the private TestLab server secret appear here. Normal players cannot be controlled.</p>
+        <div id="bots" class="items"><p class="muted">Loading bots...</p></div>
       </section>
       <p id="status" class="muted" role="status"></p>
     </section>

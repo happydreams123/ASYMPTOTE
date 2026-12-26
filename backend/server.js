@@ -8,6 +8,7 @@ const { Server } = require("socket.io");
 
 const app = express();
 const server = http.createServer(app);
+app.use(express.json({ limit: "10kb" }));
 
 // Browser connections are limited to the official GitHub Pages site and
 // local development origins. Native TestLab clients have no Origin header
@@ -49,6 +50,34 @@ const io = new Server(server, {
         const origin = request.headers.origin;
         callback(null, isAllowedOrigin(origin));
     }
+});
+
+// TestLab authentication is independent of guest nicknames and IDs. Only a
+// client presenting the server-held secret during the Socket.IO handshake is
+// marked as a controllable test bot.
+function isValidTestBotToken(candidate) {
+    const expected = process.env.TESTLAB_BOT_TOKEN;
+    if (typeof expected !== "string" || !/^[a-f0-9]{64}$/i.test(expected)) return false;
+    if (typeof candidate !== "string" || !/^[a-f0-9]{64}$/i.test(candidate)) return false;
+    const expectedBytes = Buffer.from(expected, "hex");
+    const candidateBytes = Buffer.from(candidate, "hex");
+    return expectedBytes.length === candidateBytes.length &&
+        crypto.timingSafeEqual(expectedBytes, candidateBytes);
+}
+
+io.use((socket, next) => {
+    const suppliedToken = socket.handshake.auth?.testBotToken;
+    if (suppliedToken === undefined) {
+        socket.data.isTestBot = false;
+        next();
+        return;
+    }
+    if (!isValidTestBotToken(suppliedToken)) {
+        next(new Error("TestLab authentication failed."));
+        return;
+    }
+    socket.data.isTestBot = true;
+    next();
 });
 
 // Temporary in-memory state for the prototype. Lobbies disappear when the server restarts.
@@ -113,6 +142,24 @@ function requireDeveloperSession(req, res, next) {
         return;
     }
     req.developer = session;
+    next();
+}
+
+function requireSameOriginJson(req, res, next) {
+    const origin = req.get("origin");
+    const host = req.get("host");
+    let validOrigin = false;
+    try {
+        const parsedOrigin = new URL(origin);
+        validOrigin = Boolean(host) && parsedOrigin.host === host &&
+            (parsedOrigin.protocol === "https:" || parsedOrigin.protocol === "http:");
+    } catch {
+        validOrigin = false;
+    }
+    if (!validOrigin || !req.is("application/json")) {
+        res.status(403).json({ ok: false, error: "This developer action must come from the dashboard." });
+        return;
+    }
     next();
 }
 
@@ -297,7 +344,8 @@ app.get("/developer/api/overview", requireDeveloperSession, (req, res) => {
     const connectedPlayers = [...activeGuests.entries()].map(([guestId, guest]) => ({
         guestId,
         nickname: guest.nickname,
-        connectionCount: guest.sockets.size
+        connectionCount: guest.sockets.size,
+        isTestBot: guest.isTestBot === true
     }));
 
     const allLobbies = [...lobbies.values()].map((lobby) => ({
@@ -322,6 +370,140 @@ app.get("/developer/api/overview", requireDeveloperSession, (req, res) => {
         lobbies: allLobbies
     });
 });
+
+function getConnectedTestBot(guestId) {
+    if (typeof guestId !== "string" || !GUEST_ID_PATTERN.test(guestId)) return null;
+    const guest = activeGuests.get(guestId);
+    if (!guest || guest.isTestBot !== true) return null;
+
+    const candidates = [...guest.sockets]
+        .map((socketId) => io.sockets.sockets.get(socketId))
+        .filter((candidate) => candidate && candidate.connected && candidate.data.isTestBot === true && candidate.data.guestId === guestId);
+    const socket = candidates.find((candidate) => candidate.data.lobbyCode) || candidates[0];
+    return socket ? { guest, socket } : null;
+}
+
+app.get("/developer/api/bots", requireDeveloperSession, (req, res) => {
+    const bots = [];
+    for (const [guestId, guest] of activeGuests) {
+        if (guest.isTestBot !== true) continue;
+        let currentLobby = null;
+        for (const lobby of lobbies.values()) {
+            const player = lobby.players.get(guestId);
+            if (player) {
+                currentLobby = { code: lobby.code, name: lobby.name, status: lobby.status };
+                break;
+            }
+        }
+        bots.push({
+            guestId,
+            nickname: guest.nickname,
+            connectionCount: guest.sockets.size,
+            connected: getConnectedTestBot(guestId) !== null,
+            currentLobby
+        });
+    }
+    res.json({ ok: true, bots });
+});
+
+app.post("/developer/api/bots/:guestId/join", requireDeveloperSession, requireSameOriginJson, (req, res) => {
+    const { guestId } = req.params;
+    const bot = getConnectedTestBot(guestId);
+    if (!bot) {
+        res.status(404).json({ ok: false, error: "That authenticated TestLab bot is not connected." });
+        return;
+    }
+
+    const code = typeof req.body?.lobbyCode === "string" ? req.body.lobbyCode.trim().toUpperCase() : "";
+    if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) {
+        res.status(400).json({ ok: false, error: "Choose a valid lobby." });
+        return;
+    }
+    if (bot.socket.data.lobbyCode) {
+        res.status(409).json({ ok: false, error: "The bot must leave its current lobby first." });
+        return;
+    }
+
+    const lobby = lobbies.get(code);
+    if (!lobby) {
+        res.status(404).json({ ok: false, error: "That lobby does not exist or has closed." });
+        return;
+    }
+    if (lobby.status !== "WAITING") {
+        res.status(409).json({ ok: false, error: "Bots can only join lobbies that are waiting." });
+        return;
+    }
+    if (lobby.players.has(guestId)) {
+        res.status(409).json({ ok: false, error: "That bot is already listed in this lobby." });
+        return;
+    }
+    if (lobby.players.size >= MAX_PLAYERS) {
+        res.status(409).json({ ok: false, error: "That lobby is full." });
+        return;
+    }
+
+    lobby.players.set(guestId, {
+        guestId,
+        nickname: bot.guest.nickname,
+        socketId: bot.socket.id
+    });
+    bot.socket.data.lobbyCode = code;
+    bot.socket.join(code);
+
+    console.log(`DEVELOPER ACTION: TestLab bot ${bot.guest.nickname} joined lobby ${code} (by @${req.developer.login})`);
+    broadcastLobbyState(lobby);
+    broadcastPublicLobbyList();
+    res.json({ ok: true, message: `${bot.guest.nickname} joined ${lobby.name} (${code}).` });
+});
+
+app.post("/developer/api/bots/:guestId/leave", requireDeveloperSession, requireSameOriginJson, (req, res) => {
+    const { guestId } = req.params;
+    const bot = getConnectedTestBot(guestId);
+    if (!bot) {
+        res.status(404).json({ ok: false, error: "That authenticated TestLab bot is not connected." });
+        return;
+    }
+    if (!bot.socket.data.lobbyCode) {
+        res.json({ ok: true, message: `${bot.guest.nickname} is not in a lobby.` });
+        return;
+    }
+
+    const oldCode = bot.socket.data.lobbyCode;
+    removePlayerFromLobby(bot.socket);
+    console.log(`DEVELOPER ACTION: TestLab bot ${bot.guest.nickname} left lobby ${oldCode} (by @${req.developer.login})`);
+    res.json({ ok: true, message: `${bot.guest.nickname} left lobby ${oldCode}.` });
+});
+
+app.post("/developer/api/bots/:guestId/disconnect", requireDeveloperSession, requireSameOriginJson, (req, res) => {
+    const { guestId } = req.params;
+    const bot = getConnectedTestBot(guestId);
+    if (!bot) {
+        res.status(404).json({ ok: false, error: "That authenticated TestLab bot is not connected." });
+        return;
+    }
+
+    const sockets = [...bot.guest.sockets]
+        .map((socketId) => io.sockets.sockets.get(socketId))
+        .filter((candidate) => candidate && candidate.data.isTestBot === true && candidate.data.guestId === guestId);
+    const nickname = bot.guest.nickname;
+    const lobbyCodes = [...lobbies.values()]
+        .filter((lobby) => lobby.players.has(guestId))
+        .map((lobby) => lobby.code);
+
+    removeGuestFromAllLobbies(guestId);
+    for (const candidate of sockets) {
+        for (const code of lobbyCodes) candidate.leave(code);
+        candidate.data.lobbyCode = null;
+        candidate.data.guestId = null;
+        candidate.data.nickname = null;
+    }
+    activeGuests.delete(guestId);
+    for (const candidate of sockets) candidate.disconnect(true);
+
+    console.log(`DEVELOPER ACTION: TestLab bot ${nickname} disconnected (${sockets.length} connection(s)) by @${req.developer.login}`);
+    res.json({ ok: true, message: `${nickname} disconnected.` });
+});
+
 
 function normalizeNickname(nickname) {
     return nickname.trim().toLowerCase();
@@ -467,6 +649,12 @@ io.on("connection", (socket) => {
             return;
         }
 
+        const existingGuest = activeGuests.get(guestId);
+        if (existingGuest && existingGuest.isTestBot !== (socket.data.isTestBot === true)) {
+            reply({ ok: false, error: "This guest identity is already registered by a different client type." });
+            return;
+        }
+
         // Enforce nickname uniqueness across all active guests on this server.
         // A guest may keep or update its own nickname.
         const nicknameOwner = findNicknameOwner(nickname, guestId);
@@ -487,7 +675,11 @@ io.on("connection", (socket) => {
             }
         }
 
-        const existing = activeGuests.get(guestId) || { nickname, sockets: new Set() };
+        const existing = activeGuests.get(guestId) || {
+            nickname,
+            sockets: new Set(),
+            isTestBot: socket.data.isTestBot === true
+        };
         existing.nickname = nickname;
         existing.sockets.add(socket.id);
         activeGuests.set(guestId, existing);

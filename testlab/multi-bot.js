@@ -1,6 +1,12 @@
 const { io } = require("socket.io-client");
 const { randomUUID, randomInt } = require("crypto");
 
+const botToken = process.env.TESTLAB_BOT_TOKEN;
+if (typeof botToken !== "string" || !/^[a-f0-9]{64}$/i.test(botToken)) {
+    console.error("❌ TESTLAB_BOT_TOKEN is missing or invalid. Set it in the Codespaces environment before starting TestLab.");
+    process.exit(1);
+}
+
 const SERVER_URL = "https://asymptote-backend.onrender.com";
 const BOT_COUNT = 6;
 const TIMEOUT_MS = 10000;
@@ -36,6 +42,7 @@ for (let i = 0; i < BOT_COUNT; i++) {
     const socket = io(SERVER_URL, {
         autoConnect: false,
         reconnection: false,
+        auth: { testBotToken: botToken },
         timeout: 5000,
         transports: ["websocket"]
     });
