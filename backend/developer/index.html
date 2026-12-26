@@ -41,6 +41,10 @@
       <section class="panel">
         <div class="toolbar"><h2>Bot Control</h2><button id="refresh-bots" class="secondary" type="button">Refresh bots</button></div>
         <p class="muted">Only clients authenticated with the private TestLab server secret appear here. Normal players cannot be controlled.</p>
+        <div class="spawn-row">
+          <div><h3>Spawn a bot</h3><p class="muted">Creates one authenticated TestLab bot. Maximum 10 panel-spawned bots at once.</p></div>
+          <button id="spawn-bot" type="button">Spawn Bot</button>
+        </div>
         <div id="bots" class="items"><p class="muted">Loading bots...</p></div>
       </section>
       <p id="status" class="muted" role="status"></p>

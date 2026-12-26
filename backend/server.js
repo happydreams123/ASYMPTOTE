@@ -5,9 +5,11 @@ const http = require("http");
 const path = require("path");
 const crypto = require("crypto");
 const { Server } = require("socket.io");
+const { io: createSocketClient } = require("socket.io-client");
 
 const app = express();
 const server = http.createServer(app);
+const PORT = process.env.PORT || 3000;
 app.use(express.json({ limit: "10kb" }));
 
 // Browser connections are limited to the official GitHub Pages site and
@@ -83,6 +85,8 @@ io.use((socket, next) => {
 // Temporary in-memory state for the prototype. Lobbies disappear when the server restarts.
 const activeGuests = new Map();
 const lobbies = new Map();
+const developerSpawnedBots = new Map();
+const MAX_DEVELOPER_SPAWNED_BOTS = 10;
 
 const MAX_PLAYERS = 6;
 const LOBBY_CODE_LENGTH = 6;
@@ -382,6 +386,68 @@ function getConnectedTestBot(guestId) {
     const socket = candidates.find((candidate) => candidate.data.lobbyCode) || candidates[0];
     return socket ? { guest, socket } : null;
 }
+
+app.post("/developer/api/bots/spawn", requireDeveloperSession, requireSameOriginJson, async (req, res) => {
+    const botToken = process.env.TESTLAB_BOT_TOKEN;
+    if (typeof botToken !== "string" || !/^[a-f0-9]{64}$/i.test(botToken)) {
+        res.status(503).json({ ok: false, error: "TestLab bot authentication is not configured on the server." });
+        return;
+    }
+    if (developerSpawnedBots.size >= MAX_DEVELOPER_SPAWNED_BOTS) {
+        res.status(429).json({ ok: false, error: `The developer spawn limit is ${MAX_DEVELOPER_SPAWNED_BOTS} active panel-spawned bots.` });
+        return;
+    }
+
+    const guestId = crypto.randomUUID();
+    let nickname;
+    do {
+        nickname = `TL-Panel${crypto.randomInt(100000, 1000000)}`;
+    } while (findNicknameOwner(nickname));
+
+    // The bot connects back to this same server. Its private token stays inside
+    // the backend process and is never returned to the browser.
+    const botSocket = createSocketClient(`http://127.0.0.1:${PORT}`, {
+        autoConnect: false,
+        reconnection: false,
+        auth: { testBotToken: botToken },
+        timeout: 5000,
+        transports: ["websocket"]
+    });
+    developerSpawnedBots.set(guestId, botSocket);
+    botSocket.once("disconnect", () => {
+        if (developerSpawnedBots.get(guestId) === botSocket) developerSpawnedBots.delete(guestId);
+    });
+
+    const registration = await new Promise((resolve) => {
+        let settled = false;
+        const finish = (result) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(result);
+        };
+        const timer = setTimeout(() => finish({ ok: false, error: "The server-side bot connection timed out." }), 10000);
+        botSocket.once("connect_error", (error) => finish({ ok: false, error: error.message || "The server-side bot could not connect." }));
+        botSocket.once("connect", () => {
+            botSocket.timeout(5000).emit("identity:register", { guestId, nickname }, (error, response) => {
+                if (error) finish({ ok: false, error: "The server-side bot registration timed out." });
+                else if (!response?.ok) finish({ ok: false, error: response?.error || "The server rejected the new bot." });
+                else finish({ ok: true, nickname: response.nickname });
+            });
+        });
+        botSocket.connect();
+    });
+
+    if (!registration.ok) {
+        developerSpawnedBots.delete(guestId);
+        botSocket.disconnect();
+        res.status(502).json({ ok: false, error: registration.error });
+        return;
+    }
+
+    console.log(`DEVELOPER ACTION: TestLab bot ${nickname} spawned by @${req.developer.login}`);
+    res.status(201).json({ ok: true, guestId, nickname, message: `${nickname} spawned successfully.` });
+});
 
 app.get("/developer/api/bots", requireDeveloperSession, (req, res) => {
     const bots = [];
@@ -922,8 +988,6 @@ io.on("connection", (socket) => {
         console.log(`Player disconnected: ${socket.id}`);
     });
 });
-
-const PORT = process.env.PORT || 3000;
 
 server.listen(PORT, "0.0.0.0", () => {
     console.log(`ASYMPTOTE server running on port ${PORT}`);
