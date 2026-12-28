@@ -407,3 +407,24 @@ main {
         align-items: stretch;
     }
 }
+
+
+.readiness-summary {
+    margin: 0.75rem 0 0.35rem;
+    color: rgb(210, 210, 210);
+    font-size: 0.92rem;
+}
+
+.readiness-actions {
+    margin: 0.5rem 0 0.75rem;
+}
+
+.ready-label,
+.not-ready-label {
+    font-size: 0.72rem;
+    letter-spacing: 0.06em;
+    text-align: right;
+}
+
+.ready-label { color: rgb(100, 225, 155); }
+.not-ready-label { color: rgb(190, 190, 190); }

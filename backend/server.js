@@ -362,7 +362,8 @@ app.get("/developer/api/overview", requireDeveloperSession, (req, res) => {
         hostNickname: lobby.players.get(lobby.hostGuestId)?.nickname || "Unknown",
         players: [...lobby.players.values()].map((player) => ({
             nickname: player.nickname,
-            isHost: player.guestId === lobby.hostGuestId
+            isHost: player.guestId === lobby.hostGuestId,
+            isReady: player.isReady === true
         }))
     }));
 
@@ -596,7 +597,8 @@ function makeLobbyState(lobby) {
         status: lobby.status || "WAITING",
         players: [...lobby.players.values()].map((player) => ({
             nickname: player.nickname,
-            isHost: player.guestId === lobby.hostGuestId
+            isHost: player.guestId === lobby.hostGuestId,
+            isReady: player.isReady === true
         }))
     };
 }
@@ -797,7 +799,8 @@ io.on("connection", (socket) => {
         lobby.players.set(socket.data.guestId, {
             guestId: socket.data.guestId,
             nickname: socket.data.nickname,
-            socketId: socket.id
+            socketId: socket.id,
+            isReady: false
         });
 
         lobbies.set(code, lobby);
@@ -852,7 +855,8 @@ io.on("connection", (socket) => {
         lobby.players.set(socket.data.guestId, {
             guestId: socket.data.guestId,
             nickname: socket.data.nickname,
-            socketId: socket.id
+            socketId: socket.id,
+            isReady: false
         });
 
         socket.data.lobbyCode = code;
@@ -862,6 +866,33 @@ io.on("connection", (socket) => {
         reply({ ok: true, lobby: makeLobbyState(lobby) });
         broadcastLobbyState(lobby);
         broadcastPublicLobbyList();
+    });
+
+    socket.on("lobby:ready", (payload, acknowledge) => {
+        const reply = typeof acknowledge === "function" ? acknowledge : () => {};
+        if (!requireRegisteredIdentity(socket, reply)) return;
+
+        const code = socket.data.lobbyCode;
+        const lobby = code ? lobbies.get(code) : null;
+        if (!lobby || lobby.status !== "WAITING") {
+            reply({ ok: false, error: "Readiness can only be changed while waiting in a lobby." });
+            return;
+        }
+
+        const player = lobby.players.get(socket.data.guestId);
+        if (!player || player.socketId !== socket.id) {
+            reply({ ok: false, error: "Your active lobby connection could not be verified." });
+            return;
+        }
+
+        if (typeof payload?.ready !== "boolean") {
+            reply({ ok: false, error: "A valid ready state is required." });
+            return;
+        }
+
+        player.isReady = payload.ready;
+        reply({ ok: true, ready: player.isReady });
+        broadcastLobbyState(lobby);
     });
 
     socket.on("match:start", (acknowledge) => {
@@ -896,6 +927,12 @@ io.on("connection", (socket) => {
             return;
         }
 
+        const notReadyPlayers = [...lobby.players.values()].filter((entry) => entry.isReady !== true);
+        if (notReadyPlayers.length > 0) {
+            reply({ ok: false, error: "Everyone must be ready before the host can start the match." });
+            return;
+        }
+
         const countdownEndsAt = Date.now() + 3000;
         lobby.status = "COUNTDOWN";
         io.to(code).emit("match:countdown", { countdownEndsAt });
@@ -909,7 +946,8 @@ io.on("connection", (socket) => {
 
             // Revalidate immediately before entering the match.
             const hostStillPresent = lobby.players.has(lobby.hostGuestId);
-            if (!hostStillPresent || lobby.players.size < 2) {
+            const everyoneStillReady = [...lobby.players.values()].every((entry) => entry.isReady === true);
+            if (!hostStillPresent || lobby.players.size < 2 || !everyoneStillReady) {
                 cancelLobbyCountdown(lobby, "The lobby is no longer ready. The match start was cancelled.");
                 return;
             }

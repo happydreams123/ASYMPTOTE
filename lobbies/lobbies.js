@@ -23,6 +23,8 @@ const currentPlayerCount = document.querySelector("#current-player-count");
 const currentPlayerList = document.querySelector("#current-player-list");
 const leaveLobbyButton = document.querySelector("#leave-lobby-button");
 const startGameButton = document.querySelector("#start-game-button");
+const readyToggleButton = document.querySelector("#ready-toggle-button");
+const readinessSummary = document.querySelector("#readiness-summary");
 const matchTransition = document.querySelector("#match-transition");
 const matchTransitionTitle = document.querySelector("#match-transition-title");
 const matchCountdownNumber = document.querySelector("#match-countdown-number");
@@ -189,9 +191,17 @@ function renderCurrentLobby(lobby) {
     }
 
     currentLobbyPanel.hidden = false;
-    const isHost = lobby.players.some((player) => player.isHost && player.nickname === getSavedIdentity().nickname);
+    const savedNickname = getSavedIdentity().nickname;
+    const self = lobby.players.find((player) => player.nickname === savedNickname);
+    const isHost = Boolean(self?.isHost);
+    const readyCount = lobby.players.filter((player) => player.isReady === true).length;
+    const everyoneReady = lobby.players.length >= 2 && readyCount === lobby.players.length;
     startGameButton.hidden = !isHost;
-    startGameButton.disabled = lobby.status !== "WAITING" || lobby.players.length < 2;
+    startGameButton.disabled = lobby.status !== "WAITING" || !everyoneReady;
+    readyToggleButton.hidden = lobby.status === "PLAYING";
+    readyToggleButton.disabled = lobby.status !== "WAITING" || !self;
+    readyToggleButton.textContent = self?.isReady ? "Not Ready" : "Ready Up";
+    readinessSummary.textContent = `${readyCount}/${lobby.players.length} players ready${everyoneReady ? " · Everyone is ready!" : ""}`;
     startGameButton.textContent = lobby.status === "COUNTDOWN"
         ? "Starting..."
         : lobby.status === "PLAYING" ? "Match Started" : "Start Game";
@@ -212,11 +222,12 @@ function renderCurrentLobby(lobby) {
         const playerName = document.createElement("span");
         playerName.textContent = player.nickname;
 
-        const role = document.createElement("span");
-        role.className = player.isHost ? "host-label" : "player-label";
-        role.textContent = player.isHost ? "HOST" : "PLAYER";
+        const playerStatus = document.createElement("span");
+        playerStatus.className = player.isReady ? "ready-label" : "not-ready-label";
+        const role = player.isHost ? "HOST" : "PLAYER";
+        playerStatus.textContent = `${role} · ${player.isReady ? "READY" : "NOT READY"}`;
 
-        item.append(playerName, role);
+        item.append(playerName, playerStatus);
         currentPlayerList.append(item);
     }
 
@@ -312,6 +323,23 @@ joinForm.addEventListener("submit", (event) => {
 
 lobbyCodeInput.addEventListener("input", () => {
     lobbyCodeInput.value = lobbyCodeInput.value.toUpperCase().replace(/[^A-HJ-NP-Z2-9]/g, "").slice(0, 6);
+});
+
+readyToggleButton.addEventListener("click", () => {
+    if (!socket?.connected || !currentLobby) return;
+    const savedNickname = getSavedIdentity().nickname;
+    const self = currentLobby.players.find((player) => player.nickname === savedNickname);
+    if (!self || currentLobby.status !== "WAITING") return;
+
+    readyToggleButton.disabled = true;
+    socket.emit("lobby:ready", { ready: !self.isReady }, (response) => {
+        if (!response?.ok) {
+            readyToggleButton.disabled = false;
+            showLobbyMessage(response?.error || "Could not update readiness.", true);
+            return;
+        }
+        showLobbyMessage(response.ready ? "You're ready!" : "You're no longer ready.");
+    });
 });
 
 startGameButton.addEventListener("click", () => {
