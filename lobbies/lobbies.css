@@ -390,6 +390,33 @@ main {
     font-size: 1rem;
 }
 
+#match-screen {
+    overflow: hidden;
+}
+
+#game-canvas {
+    width: min(960px, calc(100vw - 2rem));
+    height: auto;
+    max-height: calc(100vh - 5rem);
+    aspect-ratio: 960 / 540;
+    background: #101010;
+    border: 1px solid #555;
+    image-rendering: auto;
+}
+
+.game-hud {
+    position: absolute;
+    left: 50%;
+    bottom: 1rem;
+    width: min(960px, calc(100vw - 2rem));
+    transform: translateX(-50%);
+    display: flex;
+    justify-content: space-between;
+    color: #bbb;
+    font-size: 0.75rem;
+    pointer-events: none;
+}
+
 @keyframes match-fade-in {
     from { opacity: 0; }
     to { opacity: 1; }

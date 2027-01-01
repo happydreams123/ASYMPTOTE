@@ -89,6 +89,19 @@ const developerSpawnedBots = new Map();
 const MAX_DEVELOPER_SPAWNED_BOTS = 10;
 
 const MAX_PLAYERS = 6;
+const WORLD_WIDTH = 960;
+const WORLD_HEIGHT = 540;
+const PLAYER_RADIUS = 18;
+const PLAYER_SPEED = 180;
+const MOVEMENT_TICK_MS = 50;
+const STATE_BROADCAST_MS = 100;
+const WORLD_OBSTACLES = [
+    { x: 170, y: 110, width: 160, height: 70 },
+    { x: 630, y: 110, width: 160, height: 70 },
+    { x: 390, y: 235, width: 180, height: 70 },
+    { x: 170, y: 390, width: 160, height: 70 },
+    { x: 630, y: 390, width: 160, height: 70 }
+];
 const LOBBY_CODE_LENGTH = 6;
 const LOBBY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const NICKNAME_PATTERN = /^[A-Za-z0-9 _-]{3,16}$/;
@@ -605,6 +618,112 @@ function broadcastLobbyState(lobby) {
     io.to(lobby.code).emit("lobby:state", makeLobbyState(lobby));
 }
 
+function circleHitsRect(x, y, radius, rect) {
+    const nearestX = Math.max(rect.x, Math.min(x, rect.x + rect.width));
+    const nearestY = Math.max(rect.y, Math.min(y, rect.y + rect.height));
+    const dx = x - nearestX;
+    const dy = y - nearestY;
+    return dx * dx + dy * dy < radius * radius;
+}
+
+function movePlayerTo(player, nextX, nextY) {
+    const clampedX = Math.max(PLAYER_RADIUS, Math.min(WORLD_WIDTH - PLAYER_RADIUS, nextX));
+    const clampedY = Math.max(PLAYER_RADIUS, Math.min(WORLD_HEIGHT - PLAYER_RADIUS, nextY));
+
+    for (const obstacle of WORLD_OBSTACLES) {
+        if (circleHitsRect(clampedX, player.y, PLAYER_RADIUS, obstacle)) {
+            return [player.x, clampedY];
+        }
+        if (circleHitsRect(player.x, clampedY, PLAYER_RADIUS, obstacle)) {
+            return [clampedX, player.y];
+        }
+    }
+
+    return [clampedX, clampedY];
+}
+
+function makeSpawnPositions(count) {
+    const spawns = [
+        { x: 90, y: 90 }, { x: 870, y: 90 },
+        { x: 90, y: 450 }, { x: 870, y: 450 },
+        { x: 480, y: 90 }, { x: 480, y: 450 }
+    ];
+    return spawns.slice(0, count);
+}
+
+function initializeMatch(lobby) {
+    const spawns = makeSpawnPositions(lobby.players.size);
+    lobby.match = {
+        state: "PLAYING",
+        startedAt: Date.now(),
+        players: new Map(),
+        movementTimer: null,
+        broadcastTimer: null
+    };
+
+    let index = 0;
+    for (const [guestId, lobbyPlayer] of lobby.players) {
+        const spawn = spawns[index++];
+        lobby.match.players.set(guestId, {
+            guestId,
+            nickname: lobbyPlayer.nickname,
+            x: spawn.x,
+            y: spawn.y,
+            facingX: 0,
+            facingY: 1,
+            inputX: 0,
+            inputY: 0,
+            lastMovementAt: 0
+        });
+    }
+
+    lobby.match.movementTimer = setInterval(() => {
+        const currentLobby = lobbies.get(lobby.code);
+        if (currentLobby !== lobby || lobby.status !== "PLAYING") return;
+
+        for (const player of lobby.match.players.values()) {
+            const magnitude = Math.hypot(player.inputX, player.inputY);
+            if (magnitude === 0) continue;
+            const dx = player.inputX / magnitude;
+            const dy = player.inputY / magnitude;
+            const [nextX, nextY] = movePlayerTo(
+                player,
+                player.x + dx * PLAYER_SPEED * MOVEMENT_TICK_MS / 1000,
+                player.y + dy * PLAYER_SPEED * MOVEMENT_TICK_MS / 1000
+            );
+            player.x = nextX;
+            player.y = nextY;
+            player.facingX = dx;
+            player.facingY = dy;
+        }
+    }, MOVEMENT_TICK_MS);
+
+    lobby.match.broadcastTimer = setInterval(() => {
+        const currentLobby = lobbies.get(lobby.code);
+        if (currentLobby !== lobby || lobby.status !== "PLAYING") return;
+        io.to(lobby.code).emit("match:state", {
+            serverTime: Date.now(),
+            world: {
+                width: WORLD_WIDTH,
+                height: WORLD_HEIGHT,
+                obstacles: WORLD_OBSTACLES
+            },
+            players: [...lobby.match.players.values()].map((player) => ({
+                guestId: player.guestId,
+                x: Math.round(player.x * 10) / 10,
+                y: Math.round(player.y * 10) / 10,
+                facingX: player.facingX,
+                facingY: player.facingY
+            }))
+        });
+    }, STATE_BROADCAST_MS);
+}
+
+function stopMatch(lobby) {
+    if (lobby?.match?.movementTimer) clearInterval(lobby.match.movementTimer);
+    if (lobby?.match?.broadcastTimer) clearInterval(lobby.match.broadcastTimer);
+}
+
 function cancelLobbyCountdown(lobby, reason) {
     if (!lobby || lobby.status !== "COUNTDOWN") return;
     if (lobby.countdownTimer) clearTimeout(lobby.countdownTimer);
@@ -632,6 +751,9 @@ function removePlayerFromLobby(socket) {
     if (!player || player.socketId !== socket.id) return;
 
     lobby.players.delete(guestId);
+    if (lobby.match?.players) {
+        lobby.match.players.delete(guestId);
+    }
     socket.leave(code);
 
     if (lobby.status === "COUNTDOWN") {
@@ -639,6 +761,7 @@ function removePlayerFromLobby(socket) {
     }
 
     if (lobby.players.size === 0) {
+        stopMatch(lobby);
         lobbies.delete(code);
         console.log(`Empty lobby destroyed: ${code}`);
     } else {
@@ -662,6 +785,7 @@ function removeGuestFromAllLobbies(guestId) {
         if (!lobby.players.has(guestId)) continue;
 
         lobby.players.delete(guestId);
+        if (lobby.match?.players) lobby.match.players.delete(guestId);
         publicListChanged = true;
 
         if (lobby.status === "COUNTDOWN") {
@@ -669,6 +793,7 @@ function removeGuestFromAllLobbies(guestId) {
         }
 
         if (lobby.players.size === 0) {
+            stopMatch(lobby);
             lobbies.delete(code);
             console.log(`Empty lobby destroyed: ${code}`);
             continue;
@@ -864,8 +989,10 @@ io.on("connection", (socket) => {
         broadcastPublicLobbyList();
     });
 
-    socket.on("match:start", (acknowledge) => {
-        const reply = typeof acknowledge === "function" ? acknowledge : () => {};
+    socket.on("match:start", (payload, acknowledge) => {
+        const reply = typeof payload === "function"
+            ? payload
+            : (typeof acknowledge === "function" ? acknowledge : () => {});
         if (!requireRegisteredIdentity(socket, reply)) return;
 
         const code = socket.data.lobbyCode;
@@ -916,10 +1043,11 @@ io.on("connection", (socket) => {
 
             lobby.status = "PLAYING";
             lobby.countdownTimer = null;
+            initializeMatch(lobby);
             io.to(code).emit("match:started", {
                 startedAt: Date.now(),
                 players: [...lobby.players.values()].map((entry) => ({
-                    nickname: entry.nickname,
+                    guestId: entry.guestId,
                     isHost: entry.guestId === lobby.hostGuestId
                 }))
             });
@@ -927,6 +1055,41 @@ io.on("connection", (socket) => {
             broadcastPublicLobbyList();
             console.log(`Match started in lobby ${code}`);
         }, 3000);
+    });
+
+    socket.on("game:move", (payload, acknowledge) => {
+        const reply = typeof acknowledge === "function" ? acknowledge : () => {};
+        const code = socket.data.lobbyCode;
+        const lobby = code ? lobbies.get(code) : null;
+        const guestId = socket.data.guestId;
+        if (!lobby || lobby.status !== "PLAYING" || !lobby.match) {
+            reply({ ok: false, error: "The match is not active." });
+            return;
+        }
+
+        const player = lobby.match.players.get(guestId);
+        if (!player) {
+            reply({ ok: false, error: "You are not a participant in this match." });
+            return;
+        }
+
+        const inputX = typeof payload?.x === "number" ? payload.x : 0;
+        const inputY = typeof payload?.y === "number" ? payload.y : 0;
+        if (!Number.isFinite(inputX) || !Number.isFinite(inputY) ||
+            Math.abs(inputX) > 1 || Math.abs(inputY) > 1) {
+            reply({ ok: false, error: "Invalid movement input." });
+            return;
+        }
+
+        const now = Date.now();
+        if (now - player.lastMovementAt < 35) {
+            reply({ ok: false, error: "Movement input is being sent too quickly." });
+            return;
+        }
+        player.lastMovementAt = now;
+        player.inputX = inputX;
+        player.inputY = inputY;
+        reply({ ok: true, x: player.x, y: player.y });
     });
 
     socket.on("lobby:leave", (acknowledge) => {
