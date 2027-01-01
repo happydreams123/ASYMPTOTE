@@ -28,6 +28,9 @@ const matchTransitionTitle = document.querySelector("#match-transition-title");
 const matchCountdownNumber = document.querySelector("#match-countdown-number");
 const matchTransitionSubtitle = document.querySelector("#match-transition-subtitle");
 const matchScreen = document.querySelector("#match-screen");
+const gameCanvas = document.querySelector("#game-canvas");
+const gameStatus = document.querySelector("#game-status");
+const gameContext = gameCanvas?.getContext("2d");
 
 let socket = null;
 let identityReady = false;
@@ -35,6 +38,11 @@ let currentLobby = null;
 let publicLobbies = [];
 let countdownInterval = null;
 let activeCountdownEndsAt = null;
+let gameWorld = null;
+let gamePlayers = new Map();
+let pressedKeys = new Set();
+let gameAnimationFrame = null;
+let movementSendInterval = null;
 
 const ACCEPTED_IDENTITY_KEY = "asymptote.acceptedIdentity";
 
@@ -265,6 +273,106 @@ function showMatchScreen() {
     stopCountdownDisplay();
     matchTransition.hidden = true;
     matchScreen.hidden = false;
+    startGameLoop();
+}
+
+function getOwnGuestId() {
+    return getSavedIdentity().guestId;
+}
+
+function startGameLoop() {
+    if (gameAnimationFrame) cancelAnimationFrame(gameAnimationFrame);
+    if (movementSendInterval) clearInterval(movementSendInterval);
+
+    const sendMovement = () => {
+        if (!socket?.connected || matchScreen.hidden) return;
+        let x = 0;
+        let y = 0;
+        if (pressedKeys.has("KeyA") || pressedKeys.has("ArrowLeft")) x -= 1;
+        if (pressedKeys.has("KeyD") || pressedKeys.has("ArrowRight")) x += 1;
+        if (pressedKeys.has("KeyW") || pressedKeys.has("ArrowUp")) y -= 1;
+        if (pressedKeys.has("KeyS") || pressedKeys.has("ArrowDown")) y += 1;
+        socket.emit("game:move", { x, y });
+    };
+
+    movementSendInterval = setInterval(sendMovement, 50);
+
+    const draw = () => {
+        if (matchScreen.hidden) return;
+        renderGameWorld();
+        gameAnimationFrame = requestAnimationFrame(draw);
+    };
+    draw();
+}
+
+function stopGameLoop() {
+    if (gameAnimationFrame) cancelAnimationFrame(gameAnimationFrame);
+    if (movementSendInterval) clearInterval(movementSendInterval);
+    gameAnimationFrame = null;
+    movementSendInterval = null;
+    pressedKeys.clear();
+}
+
+function renderGameWorld() {
+    if (!gameContext || !gameWorld) return;
+
+    gameContext.clearRect(0, 0, gameCanvas.width, gameCanvas.height);
+    gameContext.fillStyle = "#101010";
+    gameContext.fillRect(0, 0, gameCanvas.width, gameCanvas.height);
+
+    gameContext.strokeStyle = "#242424";
+    gameContext.lineWidth = 1;
+    for (let x = 0; x <= gameWorld.width; x += 60) {
+        gameContext.beginPath();
+        gameContext.moveTo(x, 0);
+        gameContext.lineTo(x, gameWorld.height);
+        gameContext.stroke();
+    }
+    for (let y = 0; y <= gameWorld.height; y += 60) {
+        gameContext.beginPath();
+        gameContext.moveTo(0, y);
+        gameContext.lineTo(gameWorld.width, y);
+        gameContext.stroke();
+    }
+
+    gameContext.fillStyle = "#454545";
+    gameContext.strokeStyle = "#777";
+    for (const obstacle of gameWorld.obstacles) {
+        gameContext.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+        gameContext.strokeRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+    }
+
+    const ownGuestId = getOwnGuestId();
+    for (const player of gamePlayers.values()) {
+        player.renderX += (player.targetX - player.renderX) * 0.28;
+        player.renderY += (player.targetY - player.renderY) * 0.28;
+
+        gameContext.save();
+        gameContext.globalAlpha = 1;
+        gameContext.fillStyle = player.guestId === ownGuestId ? "#f5f5f5" : "#b9b9b9";
+        gameContext.beginPath();
+        gameContext.arc(player.renderX, player.renderY, 18, 0, Math.PI * 2);
+        gameContext.fill();
+        gameContext.strokeStyle = player.guestId === ownGuestId ? "#ff3333" : "#777";
+        gameContext.lineWidth = 3;
+        gameContext.stroke();
+
+        gameContext.fillStyle = "#202020";
+        gameContext.beginPath();
+        gameContext.moveTo(player.renderX + player.facingX * 18, player.renderY + player.facingY * 18);
+        gameContext.lineTo(
+            player.renderX + player.facingX * 24 - player.facingY * 5,
+            player.renderY + player.facingY * 24 + player.facingX * 5
+        );
+        gameContext.lineTo(
+            player.renderX + player.facingX * 24 + player.facingY * 5,
+            player.renderY + player.facingY * 24 - player.facingX * 5
+        );
+        gameContext.closePath();
+        gameContext.fill();
+        gameContext.restore();
+
+    }
 }
 
 function createLobby(name, isPrivate) {
@@ -353,7 +461,9 @@ function connectToBackend() {
 
     socket.on("disconnect", () => {
         stopCountdownDisplay();
+        stopGameLoop();
         matchTransition.hidden = true;
+        matchScreen.hidden = true;
         identityReady = false;
         setConnectionStatus("Disconnected from server. Reconnecting...", "disconnected");
         setLobbyControlsEnabled(false);
@@ -387,6 +497,37 @@ function connectToBackend() {
     socket.on("match:started", () => {
         showMatchScreen();
         showLobbyMessage("The match has started.");
+    });
+
+    socket.on("match:state", (state) => {
+        if (!matchScreen.hidden) {
+            gameWorld = state.world;
+            gameStatus.textContent = `${state.players.length} players in the match`;
+            for (const snapshot of state.players) {
+                const existing = gamePlayers.get(snapshot.guestId);
+                if (existing) {
+                    existing.targetX = snapshot.x;
+                    existing.targetY = snapshot.y;
+                    existing.facingX = snapshot.facingX;
+                    existing.facingY = snapshot.facingY;
+                } else {
+                    gamePlayers.set(snapshot.guestId, {
+                        guestId: snapshot.guestId,
+                        targetX: snapshot.x,
+                        targetY: snapshot.y,
+                        renderX: snapshot.x,
+                        renderY: snapshot.y,
+                        facingX: snapshot.facingX,
+                        facingY: snapshot.facingY
+                    });
+                }
+            }
+            for (const guestId of gamePlayers.keys()) {
+                if (!state.players.some((player) => player.guestId === guestId)) {
+                    gamePlayers.delete(guestId);
+                }
+            }
+        }
     });
 
     window.addEventListener("asymptote:identity-updated", (event) => {
@@ -424,6 +565,20 @@ function connectToBackend() {
         });
     });
 }
+
+window.addEventListener("keydown", (event) => {
+    if (!["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].includes(event.code)) return;
+    if (!matchScreen.hidden) event.preventDefault();
+    pressedKeys.add(event.code);
+});
+
+window.addEventListener("keyup", (event) => {
+    pressedKeys.delete(event.code);
+});
+
+window.addEventListener("blur", () => {
+    pressedKeys.clear();
+});
 
 const socketClientScript = document.createElement("script");
 socketClientScript.src = SERVER_URL + "/socket.io/socket.io.js";

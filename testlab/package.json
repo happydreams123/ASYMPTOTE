@@ -1,11 +1,12 @@
 {
   "name": "testlab",
   "version": "1.0.0",
+  "scripts": {
+    "test": "node movement-test.js",
+    "test:movement": "node movement-test.js"
+  },
   "description": "",
   "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
   "keywords": [],
   "author": "",
   "license": "ISC",

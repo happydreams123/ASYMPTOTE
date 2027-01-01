@@ -111,9 +111,11 @@
     </section>
 
     <section id="match-screen" class="match-screen" hidden aria-live="polite">
-        <p class="match-transition-eyebrow">ASYMPTOTE</p>
-        <h1>THE MATCH HAS BEGUN</h1>
-        <p>The match is now live. The game world is the next milestone.</p>
+        <canvas id="game-canvas" width="960" height="540" aria-label="ASYMPTOTE game world"></canvas>
+        <div class="game-hud" aria-live="polite">
+            <span id="game-status">Match live</span>
+            <span id="game-controls">WASD / Arrow keys</span>
+        </div>
     </section>
 
     <script src="lobbies.js"></script>
