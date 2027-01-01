@@ -36,6 +36,28 @@ function emitAck(socket, event, payload) {
     });
 }
 
+function nextState(socket) {
+    return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+            socket.off("match:state", handleState);
+            reject(new Error("Match state timed out"));
+        }, 5000);
+        const handleState = (state) => {
+            clearTimeout(timer);
+            socket.off("match:state", handleState);
+            resolve(state);
+        };
+        socket.once("match:state", handleState);
+    });
+}
+
+async function setMovement(socket, x, y, duration) {
+    const reply = await emitAck(socket, "game:move", { x, y });
+    if (!reply?.ok) throw new Error(`Movement input rejected: ${reply?.error}`);
+    await new Promise((resolve) => setTimeout(resolve, duration));
+    return await nextState(socket);
+}
+
 async function run() {
     await new Promise((resolve, reject) => {
         const ready = setTimeout(() => reject(new Error("Server did not start")), 5000);
@@ -97,28 +119,30 @@ async function run() {
     const initial = state.players.find((player) => player.guestId === bots[0].guestId);
     if (!initial) throw new Error("Host player missing from match state");
 
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    await emitAck(bots[0], "game:move", { x: 1, y: 0 });
-    await new Promise((resolve) => setTimeout(resolve, 400));
-
-    const state2Promise = new Promise((resolve) => {
-        const handler = (nextState) => {
-            bots[0].off("match:state", handler);
-            resolve(nextState);
-        };
-        bots[0].on("match:state", handler);
-    });
-    const state2 = await Promise.race([
-        state2Promise,
-        new Promise((_, reject) => setTimeout(() => reject(new Error("Updated match state timed out")), 5000))
-    ]);
+    const state2 = await setMovement(bots[0], 1, 0, 400);
     const moved = state2.players.find((player) => player.guestId === bots[0].guestId);
     if (!moved || moved.x <= initial.x) throw new Error("Server did not advance host position");
 
     const invalid = await emitAck(bots[0], "game:move", { x: 100, y: 0 });
     if (invalid?.ok) throw new Error("Server accepted out-of-range movement");
 
-    finish(0, "Movement test passed: 3-player start, state sync, nickname privacy, movement, and input validation.");
+    const collisionState = await setMovement(bots[0], -1, 0, 900);
+    const returnedToWest = collisionState.players.find((player) => player.guestId === bots[0].guestId);
+    if (!returnedToWest || returnedToWest.x > 40) throw new Error("Player did not move toward the west side");
+    await setMovement(bots[0], 0, 1, 350);
+    const obstacleState = await setMovement(bots[0], 1, 0, 900);
+    const obstaclePosition = obstacleState.players.find((player) => player.guestId === bots[0].guestId);
+    if (!obstaclePosition || obstaclePosition.x >= 170 || obstaclePosition.x < 100) {
+        throw new Error(`Player did not stop at the obstacle boundary (x=${obstaclePosition?.x})`);
+    }
+
+    const boundaryState = await setMovement(bots[0], 0, 1, 2500);
+    const boundaryPosition = boundaryState.players.find((player) => player.guestId === bots[0].guestId);
+    if (!boundaryPosition || boundaryPosition.y > 522 || boundaryPosition.y < 500) {
+        throw new Error(`Player crossed or failed to reach the south world boundary (y=${boundaryPosition?.y})`);
+    }
+
+    finish(0, "Movement test passed: 3-player start, state sync, nickname privacy, movement, input validation, obstacle collision, and world boundary.");
 }
 
 timeout = setTimeout(() => finish(1, "Movement test timed out."), 15000);
