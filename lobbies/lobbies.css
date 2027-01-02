@@ -417,6 +417,15 @@ main {
     pointer-events: none;
 }
 
+.game-role {
+    color: #eee;
+    font-weight: 700;
+}
+
+.game-role.is-impostor {
+    color: #f66;
+}
+
 @keyframes match-fade-in {
     from { opacity: 0; }
     to { opacity: 1; }

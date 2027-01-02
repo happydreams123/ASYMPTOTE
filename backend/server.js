@@ -89,6 +89,7 @@ const developerSpawnedBots = new Map();
 const MAX_DEVELOPER_SPAWNED_BOTS = 10;
 
 const MAX_PLAYERS = 6;
+const MATCH_ROLES = Object.freeze(["INNOCENT", "IMPOSTOR"]);
 const WORLD_WIDTH = 960;
 const WORLD_HEIGHT = 540;
 const PLAYER_RADIUS = 18;
@@ -653,6 +654,8 @@ function makeSpawnPositions(count) {
 
 function initializeMatch(lobby) {
     const spawns = makeSpawnPositions(lobby.players.size);
+    const playerEntries = [...lobby.players.entries()];
+    const impostorIndex = crypto.randomInt(0, playerEntries.length);
     lobby.match = {
         state: "PLAYING",
         startedAt: Date.now(),
@@ -661,12 +664,12 @@ function initializeMatch(lobby) {
         broadcastTimer: null
     };
 
-    let index = 0;
-    for (const [guestId, lobbyPlayer] of lobby.players) {
-        const spawn = spawns[index++];
+    playerEntries.forEach(([guestId, lobbyPlayer], index) => {
+        const spawn = spawns[index];
         lobby.match.players.set(guestId, {
             guestId,
             nickname: lobbyPlayer.nickname,
+            role: index === impostorIndex ? "IMPOSTOR" : "INNOCENT",
             x: spawn.x,
             y: spawn.y,
             facingX: 0,
@@ -675,7 +678,7 @@ function initializeMatch(lobby) {
             inputY: 0,
             lastMovementAt: 0
         });
-    }
+    });
 
     lobby.match.movementTimer = setInterval(() => {
         const currentLobby = lobbies.get(lobby.code);
@@ -1051,6 +1054,10 @@ io.on("connection", (socket) => {
                     isHost: entry.guestId === lobby.hostGuestId
                 }))
             });
+            for (const player of lobby.match.players.values()) {
+                const lobbyPlayer = lobby.players.get(player.guestId);
+                io.to(lobbyPlayer.socketId).emit("match:role", { role: player.role });
+            }
             broadcastLobbyState(lobby);
             broadcastPublicLobbyList();
             console.log(`Match started in lobby ${code}`);
@@ -1090,6 +1097,38 @@ io.on("connection", (socket) => {
         player.inputX = inputX;
         player.inputY = inputY;
         reply({ ok: true, x: player.x, y: player.y });
+    });
+
+    socket.on("match:role:request", (payload, acknowledge) => {
+        const reply = typeof acknowledge === "function" ? acknowledge : () => {};
+        if (!requireRegisteredIdentity(socket, reply)) return;
+
+        if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+            Object.keys(payload).length !== 0) {
+            reply({ ok: false, error: "Invalid role request." });
+            return;
+        }
+
+        const code = socket.data.lobbyCode;
+        const lobby = code ? lobbies.get(code) : null;
+        if (!lobby || lobby.status !== "PLAYING" || !lobby.match) {
+            reply({ ok: false, error: "The match is not active." });
+            return;
+        }
+
+        const guestId = socket.data.guestId;
+        const lobbyPlayer = lobby.players.get(guestId);
+        const matchPlayer = lobby.match.players.get(guestId);
+        if (!lobbyPlayer || lobbyPlayer.socketId !== socket.id || !matchPlayer) {
+            reply({ ok: false, error: "Your active match connection could not be verified." });
+            return;
+        }
+        if (!MATCH_ROLES.includes(matchPlayer.role)) {
+            reply({ ok: false, error: "Your role is unavailable." });
+            return;
+        }
+
+        reply({ ok: true, role: matchPlayer.role });
     });
 
     socket.on("lobby:leave", (acknowledge) => {

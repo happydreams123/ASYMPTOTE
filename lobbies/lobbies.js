@@ -30,6 +30,7 @@ const matchTransitionSubtitle = document.querySelector("#match-transition-subtit
 const matchScreen = document.querySelector("#match-screen");
 const gameCanvas = document.querySelector("#game-canvas");
 const gameStatus = document.querySelector("#game-status");
+const gameRole = document.querySelector("#game-role");
 const gameContext = gameCanvas?.getContext("2d");
 
 let socket = null;
@@ -464,6 +465,8 @@ function connectToBackend() {
         stopGameLoop();
         matchTransition.hidden = true;
         matchScreen.hidden = true;
+        gameRole.textContent = "Role: unavailable";
+        gameRole.classList.remove("is-impostor");
         identityReady = false;
         setConnectionStatus("Disconnected from server. Reconnecting...", "disconnected");
         setLobbyControlsEnabled(false);
@@ -495,8 +498,20 @@ function connectToBackend() {
     });
 
     socket.on("match:started", () => {
+        gameRole.textContent = "Role: assigning...";
+        gameRole.classList.remove("is-impostor");
         showMatchScreen();
         showLobbyMessage("The match has started.");
+    });
+
+    socket.on("match:role", (data) => {
+        if (data?.role === "IMPOSTOR") {
+            gameRole.textContent = "Role: impostor";
+            gameRole.classList.add("is-impostor");
+        } else if (data?.role === "INNOCENT") {
+            gameRole.textContent = "Role: innocent";
+            gameRole.classList.remove("is-impostor");
+        }
     });
 
     socket.on("match:state", (state) => {
