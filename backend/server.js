@@ -96,6 +96,10 @@ const PLAYER_RADIUS = 18;
 const PLAYER_SPEED = 180;
 const MOVEMENT_TICK_MS = 50;
 const STATE_BROADCAST_MS = 100;
+const ACTIVE_GAMEPLAY_MS = 10 * 60 * 1000;
+const MEETING_MS = 3 * 60 * 1000;
+const TESTLAB_ACTIVE_GAMEPLAY_MS = readPositiveTestTimer("TESTLAB_ACTIVE_PHASE_MS", ACTIVE_GAMEPLAY_MS);
+const TESTLAB_MEETING_MS = readPositiveTestTimer("TESTLAB_MEETING_PHASE_MS", MEETING_MS);
 const WORLD_OBSTACLES = [
     { x: 170, y: 110, width: 160, height: 70 },
     { x: 630, y: 110, width: 160, height: 70 },
@@ -107,6 +111,13 @@ const LOBBY_CODE_LENGTH = 6;
 const LOBBY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const NICKNAME_PATTERN = /^[A-Za-z0-9 _-]{3,16}$/;
 const GUEST_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function readPositiveTestTimer(name, fallback) {
+    const raw = process.env[name];
+    if (typeof raw !== "string" || !/^\d+$/.test(raw)) return fallback;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
 
 
 // GitHub OAuth developer authentication. Sessions are intentionally kept in
@@ -652,14 +663,69 @@ function makeSpawnPositions(count) {
     return spawns.slice(0, count);
 }
 
+function beginActiveGameplayPeriod(lobby) {
+    if (lobby.status !== "PLAYING" || !lobby.match) return;
+    for (const player of lobby.match.players.values()) {
+        player.inputX = 0;
+        player.inputY = 0;
+    }
+    lobby.match.phase = "ACTIVE";
+    lobby.match.markUsed = false;
+    lobby.match.markedGuestId = null;
+    lobby.match.phaseEndsAt = Date.now() + TESTLAB_ACTIVE_GAMEPLAY_MS;
+    if (lobby.match.phaseTimer) clearTimeout(lobby.match.phaseTimer);
+    lobby.match.phaseTimer = setTimeout(() => endActiveGameplayPeriod(lobby), TESTLAB_ACTIVE_GAMEPLAY_MS);
+    io.to(lobby.code).emit("match:phase", {
+        phase: "ACTIVE",
+        phaseEndsAt: lobby.match.phaseEndsAt
+    });
+}
+
+function endActiveGameplayPeriod(lobby) {
+    const currentLobby = lobbies.get(lobby.code);
+    if (currentLobby !== lobby || lobby.status !== "PLAYING" || !lobby.match) return;
+    if (lobby.match.phase !== "ACTIVE") return;
+
+    for (const player of lobby.match.players.values()) {
+        player.inputX = 0;
+        player.inputY = 0;
+    }
+    let eliminatedGuestId = null;
+    if (lobby.match.markedGuestId) {
+        const marked = lobby.match.players.get(lobby.match.markedGuestId);
+        if (marked?.alive) {
+            marked.alive = false;
+            marked.inputX = 0;
+            marked.inputY = 0;
+            eliminatedGuestId = marked.guestId;
+        }
+    }
+    lobby.match.markedGuestId = null;
+    lobby.match.phase = "MEETING";
+    lobby.match.phaseEndsAt = Date.now() + TESTLAB_MEETING_MS;
+    if (eliminatedGuestId) {
+        io.to(lobby.code).emit("match:eliminated", { guestId: eliminatedGuestId });
+    }
+    io.to(lobby.code).emit("match:phase", {
+        phase: "MEETING",
+        phaseEndsAt: lobby.match.phaseEndsAt
+    });
+
+    lobby.match.phaseTimer = setTimeout(() => beginActiveGameplayPeriod(lobby), TESTLAB_MEETING_MS);
+}
+
 function initializeMatch(lobby) {
     const spawns = makeSpawnPositions(lobby.players.size);
     const playerEntries = [...lobby.players.entries()];
     const impostorIndex = crypto.randomInt(0, playerEntries.length);
     lobby.match = {
-        state: "PLAYING",
         startedAt: Date.now(),
+        phase: "ACTIVE",
+        phaseEndsAt: 0,
+        phaseTimer: null,
         players: new Map(),
+        markedGuestId: null,
+        markUsed: false,
         movementTimer: null,
         broadcastTimer: null
     };
@@ -676,7 +742,8 @@ function initializeMatch(lobby) {
             facingY: 1,
             inputX: 0,
             inputY: 0,
-            lastMovementAt: 0
+            lastMovementAt: 0,
+            alive: true
         });
     });
 
@@ -685,6 +752,7 @@ function initializeMatch(lobby) {
         if (currentLobby !== lobby || lobby.status !== "PLAYING") return;
 
         for (const player of lobby.match.players.values()) {
+            if (!player.alive || lobby.match.phase !== "ACTIVE") continue;
             const magnitude = Math.hypot(player.inputX, player.inputY);
             if (magnitude === 0) continue;
             const dx = player.inputX / magnitude;
@@ -706,12 +774,14 @@ function initializeMatch(lobby) {
         if (currentLobby !== lobby || lobby.status !== "PLAYING") return;
         io.to(lobby.code).emit("match:state", {
             serverTime: Date.now(),
+            phase: lobby.match.phase,
+            phaseEndsAt: lobby.match.phaseEndsAt,
             world: {
                 width: WORLD_WIDTH,
                 height: WORLD_HEIGHT,
                 obstacles: WORLD_OBSTACLES
             },
-            players: [...lobby.match.players.values()].map((player) => ({
+            players: [...lobby.match.players.values()].filter((player) => player.alive).map((player) => ({
                 guestId: player.guestId,
                 x: Math.round(player.x * 10) / 10,
                 y: Math.round(player.y * 10) / 10,
@@ -720,11 +790,15 @@ function initializeMatch(lobby) {
             }))
         });
     }, STATE_BROADCAST_MS);
+
+    beginActiveGameplayPeriod(lobby);
 }
 
 function stopMatch(lobby) {
     if (lobby?.match?.movementTimer) clearInterval(lobby.match.movementTimer);
     if (lobby?.match?.broadcastTimer) clearInterval(lobby.match.broadcastTimer);
+    if (lobby?.match?.phaseTimer) clearTimeout(lobby.match.phaseTimer);
+    if (lobby?.match) lobby.match.phaseTimer = null;
 }
 
 function cancelLobbyCountdown(lobby, reason) {
@@ -756,6 +830,7 @@ function removePlayerFromLobby(socket) {
     lobby.players.delete(guestId);
     if (lobby.match?.players) {
         lobby.match.players.delete(guestId);
+        if (lobby.match.markedGuestId === guestId) lobby.match.markedGuestId = null;
     }
     socket.leave(code);
 
@@ -788,7 +863,10 @@ function removeGuestFromAllLobbies(guestId) {
         if (!lobby.players.has(guestId)) continue;
 
         lobby.players.delete(guestId);
-        if (lobby.match?.players) lobby.match.players.delete(guestId);
+        if (lobby.match?.players) {
+            lobby.match.players.delete(guestId);
+            if (lobby.match.markedGuestId === guestId) lobby.match.markedGuestId = null;
+        }
         publicListChanged = true;
 
         if (lobby.status === "COUNTDOWN") {
@@ -1073,10 +1151,18 @@ io.on("connection", (socket) => {
             reply({ ok: false, error: "The match is not active." });
             return;
         }
+        if (lobby.match.phase !== "ACTIVE") {
+            reply({ ok: false, error: "Movement is only active during gameplay periods." });
+            return;
+        }
 
         const player = lobby.match.players.get(guestId);
         if (!player) {
             reply({ ok: false, error: "You are not a participant in this match." });
+            return;
+        }
+        if (!player.alive) {
+            reply({ ok: false, error: "Eliminated players cannot move." });
             return;
         }
 
@@ -1097,6 +1183,63 @@ io.on("connection", (socket) => {
         player.inputX = inputX;
         player.inputY = inputY;
         reply({ ok: true, x: player.x, y: player.y });
+    });
+
+    socket.on("match:impostor:mark", (payload, acknowledge) => {
+        const reply = typeof acknowledge === "function" ? acknowledge : () => {};
+        if (!requireRegisteredIdentity(socket, reply)) return;
+
+        const code = socket.data.lobbyCode;
+        const lobby = code ? lobbies.get(code) : null;
+        const guestId = socket.data.guestId;
+        if (!lobby || lobby.status !== "PLAYING" || !lobby.match) {
+            reply({ ok: false, error: "The match is not active." });
+            return;
+        }
+        if (lobby.match.phase !== "ACTIVE") {
+            reply({ ok: false, error: "Marking is only available during active gameplay." });
+            return;
+        }
+
+        const impostor = lobby.match.players.get(guestId);
+        const lobbyImpostor = lobby.players.get(guestId);
+        if (!lobbyImpostor || lobbyImpostor.socketId !== socket.id ||
+            !impostor || !impostor.alive || impostor.role !== "IMPOSTOR") {
+            reply({ ok: false, error: "Only the assigned living Impostor can mark a player." });
+            return;
+        }
+        if (lobby.match.markUsed) {
+            reply({ ok: false, error: "The Impostor has already marked one player this gameplay period." });
+            return;
+        }
+        if (!payload || typeof payload !== "object" || Array.isArray(payload) ||
+            typeof payload.targetGuestId !== "string" ||
+            Object.keys(payload).length !== 1) {
+            reply({ ok: false, error: "A valid targetGuestId is required." });
+            return;
+        }
+
+        const targetGuestId = payload.targetGuestId;
+        if (targetGuestId === guestId) {
+            reply({ ok: false, error: "The Impostor cannot mark themselves." });
+            return;
+        }
+        const target = lobby.match.players.get(targetGuestId);
+        const lobbyTarget = lobby.players.get(targetGuestId);
+        const targetSocket = lobbyTarget ? io.sockets.sockets.get(lobbyTarget.socketId) : null;
+        if (!target || !target.alive || !lobbyTarget ||
+            !targetSocket || targetSocket.data.guestId !== targetGuestId) {
+            reply({ ok: false, error: "The target is not a valid connected living player." });
+            return;
+        }
+
+        lobby.match.markUsed = true;
+        lobby.match.markedGuestId = targetGuestId;
+        reply({
+            ok: true,
+            targetGuestId,
+            phaseEndsAt: lobby.match.phaseEndsAt
+        });
     });
 
     socket.on("match:role:request", (payload, acknowledge) => {

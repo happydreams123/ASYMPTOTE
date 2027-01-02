@@ -514,10 +514,25 @@ function connectToBackend() {
         }
     });
 
+    socket.on("match:phase", (phase) => {
+        if (matchScreen.hidden) return;
+        if (phase?.phase === "MEETING") {
+            gameStatus.textContent = "Meeting phase";
+        } else if (phase?.phase === "ACTIVE") {
+            gameStatus.textContent = "Active gameplay";
+        }
+    });
+
     socket.on("match:state", (state) => {
         if (!matchScreen.hidden) {
             gameWorld = state.world;
-            gameStatus.textContent = `${state.players.length} players in the match`;
+            if (state.phase === "MEETING") {
+                gameStatus.textContent = "Meeting phase";
+            } else if (state.phase === "ACTIVE") {
+                gameStatus.textContent = `Active gameplay · ${state.players.length} players in the match`;
+            } else {
+                gameStatus.textContent = `${state.players.length} players in the match`;
+            }
             for (const snapshot of state.players) {
                 const existing = gamePlayers.get(snapshot.guestId);
                 if (existing) {
