@@ -2,9 +2,10 @@
   "name": "testlab",
   "version": "1.0.0",
   "scripts": {
-    "test": "node movement-test.js && node role-test.js",
+    "test": "node movement-test.js && node role-test.js && node impostor-mark-test.js",
     "test:movement": "node movement-test.js",
-    "test:roles": "node role-test.js"
+    "test:roles": "node role-test.js",
+    "test:impostor-mark": "node impostor-mark-test.js"
   },
   "description": "",
   "main": "index.js",
